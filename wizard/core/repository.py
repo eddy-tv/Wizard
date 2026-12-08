@@ -1782,20 +1782,27 @@ def add_artefact_stock(artefact):
                                 ('artefact', artefact))
 
 
-def init_repository(admin_password, admin_email):
+def init_repository(admin_password, admin_email, autouser=0):
     """
     Initializes the repository by performing the following actions:
-    1. Creates an admin user with the provided password and email.
-    2. Initializes the quotes system.
-    3. Sets up the artefacts stock.
+    1. Creates the repository settings row.
+    2. Creates an admin user with the provided password and email.
+    3. Initializes the quotes system.
+    4. Sets up the artefacts stock.
+
+    Must be called after the 'repository' db level points to the new
+    database (db_utils.modify_db_name), unlike create_repository_database
+    which only creates the tables.
 
     Args:
         admin_password (str): The password for the admin user.
         admin_email (str): The email address for the admin user.
+        autouser (int): Initial value of the autouser setting.
 
     Returns:
         int: Returns 1 upon successful initialization.
     """
+    create_settings_row(autouser)
     create_admin_user(admin_password, admin_email)
     init_quotes()
     init_artefacts_stock()
@@ -1959,7 +1966,6 @@ def create_settings_table():
     if not db_utils.create_table(environment.get_repository(), sql_cmd):
         return
     logger.info("Settings table created")
-    create_settings_row()
     return 1
 
 
