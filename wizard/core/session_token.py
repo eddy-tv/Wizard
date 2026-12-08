@@ -29,15 +29,47 @@
 # Python modules
 import uuid
 import time
+import hashlib
 import logging
 
 # Wizard modules
 from wizard.core import repository
+from wizard.core import environment
 from wizard.core import tools
 from wizard.core import path_utils
 from wizard.vars import user_vars
 
 logger = logging.getLogger(__name__)
+
+
+def get_session_token_file():
+    """
+    Returns the local session token file path of the current
+    PostgreSQL server / repository pair.
+
+    Each repository database has its own 'session_tokens' table, so the
+    local token is stored per server and per repository: switching
+    repository or server keeps every session alive.
+    The server DNS contains credentials, so only a hash of it is used.
+    """
+    repository_name = environment.get_repository()
+    if not repository_name:
+        return
+    server = environment.get_psql_dns() or ''
+    server_key = hashlib.sha256(server.encode('utf-8')).hexdigest()[:12]
+    return path_utils.join(user_vars._session_tokens_dir_,
+                           f"{server_key}_{repository_name}.txt")
+
+
+def write_local_session_token(token):
+    token_file = get_session_token_file()
+    if not token_file:
+        return
+    path_utils.makedirs(user_vars._session_tokens_dir_)
+    with open(token_file, 'w') as f:
+        f.write(token)
+    return 1
+
 
 def create_session_token():
     # Generate a random token
@@ -48,10 +80,9 @@ def create_session_token():
 
     # Store the hashed token in the database
     repository.store_session_token(hashed_token)
-    
-    # Write the token to a file
-    with open(user_vars._session_token_file_, 'w') as f:
-        f.write(token)
+
+    # Write the token to the current server/repository file
+    write_local_session_token(token)
 
 def flush_session_tokens():
     """
@@ -64,17 +95,8 @@ def flush_expired_session_tokens():
     Clears all expired session tokens from the 'session_tokens' table in the 'repository' database.
     A session token is considered expired if it was created more than 30 days ago.
     """
-    current_time = time.time()
-    expiration_time = current_time - (30 * 24 * 60 * 60)  # 30 days in seconds
-
-    # Get all session tokens from the database
-    all_tokens = repository.get_all_session_tokens()
-
-    for token_data in all_tokens:
-        creation_time = token_data.get('creation_time')
-        if creation_time and creation_time < expiration_time:
-            # Token is expired, delete it
-            repository.delete_session_token(token_data['token'])
+    expiration_time = time.time() - (30 * 24 * 60 * 60)  # 30 days in seconds
+    return repository.delete_expired_session_tokens(expiration_time)
 
 def get_user_id_from_session_token():
     token = get_or_create_session_token()
@@ -98,26 +120,54 @@ def store_project_id_with_session_token(project_id):
     hashed_token = tools.hash_session_token(token)
     return repository.store_project_id_with_session_token(hashed_token, project_id)
 
-def get_local_session_token():
-    # Read the token from the file
-    if not path_utils.isfile(user_vars._session_token_file_):
+def read_token_file(token_file):
+    if not token_file or not path_utils.isfile(token_file):
         return None
-
-    with open(user_vars._session_token_file_, 'r') as f:
+    with open(token_file, 'r') as f:
         token = f.read().strip()
-    
+    return token or None
+
+
+def migrate_legacy_session_token():
+    """
+    Moves the legacy single 'session_token.txt' to the current
+    server/repository token file, if the token belongs to the current
+    repository. The legacy file is removed in any case.
+    """
+    legacy_file = user_vars._session_token_file_
+    token = read_token_file(legacy_file)
+    if token is None:
+        if path_utils.isfile(legacy_file):
+            path_utils.remove(legacy_file)
+        return None
+    hashed_token = tools.hash_session_token(token)
+    if repository.get_session_token_data(hashed_token):
+        write_local_session_token(token)
+        logger.info("Legacy session token migrated")
+    else:
+        token = None
+    path_utils.remove(legacy_file)
     return token
-    
+
+
+def get_local_session_token():
+    # Read the token of the current server/repository
+    token = read_token_file(get_session_token_file())
+    if token is None:
+        token = migrate_legacy_session_token()
+    return token
+
+
 def get_or_create_session_token():
     flush_expired_session_tokens()
     token = get_local_session_token()
     # Check if the token exists in the database
     if token:
         hashed_token = tools.hash_session_token(token)
-        repositoy_token = repository.get_session_token_data(hashed_token)
-        if repositoy_token:
+        repository_token = repository.get_session_token_data(hashed_token)
+        if repository_token:
             # Check token integrity by checking the creation time
-            creation_time = repositoy_token.get('creation_time')
+            creation_time = repository_token.get('creation_time')
             # check if creation time is more than 30 days ago
             if creation_time and (time.time() - creation_time) > 30 * 24 * 60 * 60:
                 # Token is expired, invalidate it

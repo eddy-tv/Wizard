@@ -1536,6 +1536,16 @@ def get_all_session_tokens(column='*'):
     """
     return db_utils.get_rows('repository', 'session_tokens', column)
 
+def delete_expired_session_tokens(expiration_time):
+    """
+    Deletes, in one query, every session token created before the given time.
+
+    Args:
+        expiration_time (float): Timestamp, tokens created before it are deleted.
+    """
+    sql_cmd = "DELETE FROM session_tokens WHERE creation_time < %s;"
+    return db_utils.execute_sql(sql_cmd, 'repository', 0, (expiration_time,), 0)
+
 def flush_session_tokens():
     """
     Clears all session tokens from the 'session_tokens' table in the 'repository' database.
