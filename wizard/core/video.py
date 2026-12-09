@@ -43,6 +43,7 @@ from wizard.core import environment
 from wizard.core import image
 from wizard.core import tools
 from wizard.core import ocio_utils
+from wizard.core import frame_rate_utils
 
 logger = logging.getLogger(__name__)
 
@@ -89,11 +90,13 @@ def merge_video(images_directory, frange, string_asset, focal_lengths_dic=None, 
 
     if not frame_rate:
         frame_rate = project.get_frame_rate()
+    frame_rate = frame_rate_utils.normalize(frame_rate, default=frame_rate)
     img_array, size = merge_with_overlay(
         files_list, frange, frame_rate, string_asset, focal_lengths_dic, overlay=overlay)
 
+    # Use the exact rate (23.976 -> 24000/1001) so NTSC videos don't drift
     out = cv2.VideoWriter(
-        temp_video_file, cv2.VideoWriter_fourcc(*"X264"), frame_rate, size)
+        temp_video_file, cv2.VideoWriter_fourcc(*"X264"), frame_rate_utils.to_exact_float(frame_rate), size)
     logger.info("Adding video overlay")
     for i in range(len(img_array)):
         out.write(img_array[i])
@@ -162,7 +165,7 @@ def add_overlay(file, string_asset, frame_number, frange, frame_rate, focal_len)
         margin_percent, im_height - (font_height + margin_percent))
     draw.text(string_asset_position, string_asset, font=font, fill="white")
     # Draw frame text
-    frame_text = f"[{frange[0]}-{frange[1]}] - f{frame_number} - {frame_rate}fps - focal : {focal_len}"
+    frame_text = f"[{frange[0]}-{frange[1]}] - f{frame_number} - {frame_rate_utils.to_string(frame_rate)}fps -focal : {focal_len}"
     # font_width, font_height = font.getsize(frame_text)
     font_width = font.getbbox(frame_text)[2]
     font_height = font.getbbox(frame_text)[3]

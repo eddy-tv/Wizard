@@ -241,6 +241,62 @@ class no_return_textEdit(QtWidgets.QTextEdit):
                 super().keyPressEvent(event)
 
 
+class frame_rate_spinBox(QtWidgets.QDoubleSpinBox):
+    """
+    Spin box for frame rates: accepts fractional rates (23.976, 29.97)
+    and displays whole values without decimals ("24", not "24.000").
+    """
+
+    def __init__(self, parent=None, minimum=1, maximum=300):
+        super(frame_rate_spinBox, self).__init__(parent)
+        self.setDecimals(3)
+        self.setRange(minimum, maximum)
+        self.setButtonSymbols(
+            QtWidgets.QAbstractSpinBox.ButtonSymbols.NoButtons)
+
+    def textFromValue(self, value):
+        value = round(value, self.decimals())
+        if value.is_integer():
+            return str(int(value))
+        return f"{value:.{self.decimals()}f}".rstrip('0').rstrip('.')
+
+    def valueFromText(self, text):
+        try:
+            return float(text.replace(',', '.'))
+        except ValueError:
+            return self.value()
+
+    def validate(self, text, pos):
+        stripped = text.replace(',', '.')
+        if stripped == '' or stripped == '.':
+            return (QtGui.QValidator.State.Intermediate, text, pos)
+        try:
+            value = float(stripped)
+        except ValueError:
+            return (QtGui.QValidator.State.Invalid, text, pos)
+        if '.' in stripped and len(stripped.split('.')[1]) > self.decimals():
+            return (QtGui.QValidator.State.Invalid, text, pos)
+        if value > self.maximum():
+            return (QtGui.QValidator.State.Invalid, text, pos)
+        if value < self.minimum():
+            return (QtGui.QValidator.State.Intermediate, text, pos)
+        return (QtGui.QValidator.State.Acceptable, text, pos)
+
+    def setValue(self, value):
+        try:
+            value = float(value)
+        except (TypeError, ValueError):
+            return
+        super(frame_rate_spinBox, self).setValue(value)
+
+    def frame_rate(self):
+        """Returns the value as int when whole, otherwise as float."""
+        value = round(self.value(), self.decimals())
+        if value.is_integer():
+            return int(value)
+        return value
+
+
 class QComboBox(QtWidgets.QComboBox):
     def __init__(self, parent=None):
         super(QComboBox, self).__init__(parent)

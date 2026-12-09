@@ -155,8 +155,17 @@ def set_image_size():
 
 
 def set_frame_rate():
-    frame_rate = wizard_communicate.get_frame_rate()
-    bpy.context.scene.render.fps = frame_rate
+    frame_rate = float(wizard_communicate.get_frame_rate())
+    # Blender stores the rate as an int fps and a float fps_base:
+    # real rate = fps / fps_base (23.976 -> 24 / 1.001, Blender's preset)
+    ntsc_fps = round(frame_rate * 1.001)
+    if not float(frame_rate).is_integer() and abs(frame_rate * 1.001 - ntsc_fps) < 0.01:
+        fps, fps_base = ntsc_fps, 1.001
+    else:
+        fps = max(1, round(frame_rate))
+        fps_base = fps / frame_rate
+    bpy.context.scene.render.fps = int(fps)
+    bpy.context.scene.render.fps_base = fps_base
 
 
 def set_frame_range():

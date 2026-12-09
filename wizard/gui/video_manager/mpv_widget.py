@@ -10,6 +10,9 @@ from PyQt6.QtCore import pyqtSignal
 import time
 import os
 
+# Wizard modules
+from wizard.core import frame_rate_utils
+
 os.environ["PATH"] = os.path.abspath('') + os.pathsep + os.environ["PATH"]
 logger = logging.getLogger(__name__)
 
@@ -96,7 +99,8 @@ class mpv_widget(QtWidgets.QWidget):
             self.on_play_toggle.emit(not self.pause)
 
     def set_fps(self, fps):
-        self.fps = fps
+        # Exact rate (23.976 -> 24000/1001) for frame <-> time conversions
+        self.fps = frame_rate_utils.to_exact_float(fps) or 24
 
     def get_total_frames(self):
         duration = self.player.duration

@@ -990,17 +990,11 @@ class create_video_from_files_blockWidget(blockWidget):
         self.channel_edit = QtWidgets.QLineEdit()
         self.channel_edit.setPlaceholderText("Optional channel")
 
-        # Same integer spin box (hidden buttons) as project settings, and
-        # the value defaults to the project frame rate.
-        self.frame_rate_spin = QtWidgets.QSpinBox()
-        self.frame_rate_spin.setRange(1, 300)
-        self.frame_rate_spin.setButtonSymbols(
-            QtWidgets.QSpinBox.ButtonSymbols.NoButtons)
-        try:
-            self.frame_rate_spin.setValue(
-                int(round(project.get_frame_rate() or 25)))
-        except (TypeError, ValueError):
-            self.frame_rate_spin.setValue(25)
+        # Same frame rate spin box as project settings (accepts fractional
+        # rates), and the value defaults to the project frame rate.
+        self.frame_rate_spin = gui_utils.frame_rate_spinBox()
+        self.frame_rate_spin.setValue(25)
+        self.frame_rate_spin.setValue(project.get_frame_rate())
 
         form.addRow("Input color space", self.ics_combo)
         form.addRow("Output color space", self.ocs_combo)
@@ -1019,7 +1013,7 @@ class create_video_from_files_blockWidget(blockWidget):
             'ics': self.ics_combo.currentText(),
             'ocs': self.ocs_combo.currentText(),
             'channel': self.channel_edit.text(),
-            'frame_rate': int(self.frame_rate_spin.value()),
+            'frame_rate': self.frame_rate_spin.frame_rate(),
         })
 
     def set_data(self, data):
@@ -1032,11 +1026,7 @@ class create_video_from_files_blockWidget(blockWidget):
                 self.ocs_combo.setCurrentIndex(index)
             if data.get('channel'):
                 self.channel_edit.setText(data.get('channel'))
-            try:
-                self.frame_rate_spin.setValue(
-                    int(round(data.get('frame_rate', 25) or 25)))
-            except (TypeError, ValueError):
-                pass
+            self.frame_rate_spin.setValue(data.get('frame_rate', 25) or 25)
         return self
 
 

@@ -95,7 +95,7 @@ class repository:
             project_name (str): The name of the project to be created.
             project_path (str): The file path where the project will be stored.
             project_password (str): The password to secure the project.
-            frame_rate (int, optional): The frame rate for the project. Defaults to 24.
+            frame_rate (int or float, optional): The frame rate for the project (e.g. 24, 25, 23.976). Defaults to 24.
             image_format (list, optional): The resolution of the project in the format [width, height]. Defaults to [1920, 1080].
 
         Returns:

@@ -76,6 +76,7 @@ from wizard.core import repository
 from wizard.core import environment
 from wizard.core import image
 from wizard.core import tags
+from wizard.core import frame_rate_utils
 from wizard.vars import softwares_vars
 from wizard.vars import project_vars
 from wizard.vars import assets_vars
@@ -4605,7 +4606,7 @@ def create_settings_row(frame_rate, image_format, deadline):
     Creates a new settings row in the 'project' database table if it does not already exist.
 
     Args:
-        frame_rate (int): The frame rate to be set in the settings.
+        frame_rate (int or float): The frame rate to be set in the settings.
         image_format (dict): A dictionary representing the image format settings.
         deadline (str): The deadline to be set in the settings.
 
@@ -4620,6 +4621,10 @@ def create_settings_row(frame_rate, image_format, deadline):
     """
     if len(db_utils.get_rows('project', 'settings', 'id')) != 0:
         logger.error("Settings row already exists")
+        return
+    frame_rate = frame_rate_utils.normalize(frame_rate)
+    if frame_rate is None:
+        logger.warning("Invalid frame rate, project settings not initiated")
         return
     if not db_utils.create_row('project',
                                'settings',
@@ -4647,11 +4652,16 @@ def set_frame_rate(frame_rate):
 
     Args:
         frame_rate (int or float): The desired frame rate to set for the project.
+            Whole values are stored as int, others are rounded to 3 decimals.
 
     Returns:
         int or None: Returns 1 if the frame rate was successfully updated,
                      otherwise returns None.
     """
+    frame_rate = frame_rate_utils.normalize(frame_rate)
+    if frame_rate is None:
+        logger.warning('Invalid frame rate, project frame rate not modified')
+        return
     if not db_utils.update_data('project',
                                 'settings',
                                 ('frame_rate', frame_rate),
@@ -4681,7 +4691,8 @@ def get_frame_rate():
     if frame_rate_list is None or len(frame_rate_list) < 1:
         logger.error("Project settings not found")
         return
-    return json.loads(frame_rate_list[0])
+    frame_rate = json.loads(frame_rate_list[0])
+    return frame_rate_utils.normalize(frame_rate, default=frame_rate)
 
 
 def set_OCIO(OCIO_config_file):

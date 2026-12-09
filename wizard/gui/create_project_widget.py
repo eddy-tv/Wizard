@@ -118,10 +118,7 @@ class create_project_widget(QtWidgets.QDialog):
         self.format_label = QtWidgets.QLabel('Format')
         self.format_label.setObjectName('gray_label')
 
-        self.frame_rate_spinBox = QtWidgets.QSpinBox()
-        self.frame_rate_spinBox.setRange(1, 300)
-        self.frame_rate_spinBox.setButtonSymbols(
-            QtWidgets.QSpinBox.ButtonSymbols.NoButtons)
+        self.frame_rate_spinBox = gui_utils.frame_rate_spinBox()
         self.frame_rate_spinBox.setValue(24)
         self.settings_layout.addRow(
             self.frame_rate_label, self.frame_rate_spinBox)
@@ -281,7 +278,7 @@ class create_project_widget(QtWidgets.QDialog):
         project_path = self.project_path_lineEdit.text()
         password = self.password_lineEdit.text()
         password_confirm = self.password_confirm_lineEdit.text()
-        frame_rate = self.frame_rate_spinBox.value()
+        frame_rate = self.frame_rate_spinBox.frame_rate()
         width = self.format_width.value()
         height = self.format_height.value()
         if password == password_confirm:

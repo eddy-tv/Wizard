@@ -94,7 +94,7 @@ def create_project(project_name,
         project_name (str): The name of the project. Must not be empty.
         project_path (str): The file path where the project will be created. Must not be empty.
         project_password (str): The password for the project. Must not be empty.
-        frame_rate (int, optional): The frame rate for the project. Defaults to 24.
+        frame_rate (int or float, optional): The frame rate for the project. Defaults to 24.
         image_format (list, optional): The resolution of the project in [width, height] format. Defaults to [1920, 1080].
         project_image (str, optional): Path to an image associated with the project. Defaults to None.
         deadline (str, optional): The deadline for the project in string format. Defaults to the value returned by `get_default_deadline()`.
@@ -172,7 +172,7 @@ def init_project(project_name,
         project_name (str): The name of the project. Must not be empty.
         project_path (str): The file path where the project will be created. Must not be empty.
         project_password (str): The password for the project. Must not be empty.
-        frame_rate (int, optional): The frame rate for the project. Defaults to 24.
+        frame_rate (int or float, optional): The frame rate for the project. Defaults to 24.
         image_format (list, optional): The resolution of the project in [width, height] format. Defaults to [1920, 1080].
         deadline (float, optional): The project deadline as a UNIX timestamp. Defaults to the current time plus 23328000 seconds (approximately 270 days).
     Returns:

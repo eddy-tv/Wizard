@@ -445,7 +445,7 @@ class preferences_widget(QtWidgets.QDialog):
         self.cancel_button.clicked.connect(self.reject)
 
     def update_values(self):
-        self.fps = self.fps_spinbox.value()
+        self.fps = self.fps_spinbox.frame_rate()
         width = self.width_spinbox.value()
         height = self.height_spinbox.value()
         self.resolution = (width, height)
@@ -464,10 +464,7 @@ class preferences_widget(QtWidgets.QDialog):
         self.settings_layout.setSpacing(6)
         self.main_layout.addLayout(self.settings_layout)
 
-        self.fps_spinbox = QtWidgets.QSpinBox()
-        self.fps_spinbox.setRange(0, 120)
-        self.fps_spinbox.setButtonSymbols(
-            QtWidgets.QAbstractSpinBox.ButtonSymbols.NoButtons)
+        self.fps_spinbox = gui_utils.frame_rate_spinBox(maximum=120)
         self.settings_layout.addRow(QtWidgets.QLabel('Fps'), self.fps_spinbox)
 
         self.width_spinbox = QtWidgets.QSpinBox()

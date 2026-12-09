@@ -77,7 +77,7 @@ class project_general_preferences_widget(QtWidgets.QWidget):
         environment.set_OCIO(OCIO_config)
 
     def apply_frame_rate(self):
-        frame_rate = self.frame_rate_spinBox.value()
+        frame_rate = self.frame_rate_spinBox.frame_rate()
         project.set_frame_rate(frame_rate)
 
     def apply_deadline(self):
@@ -241,11 +241,8 @@ class project_general_preferences_widget(QtWidgets.QWidget):
         self.frame_rate_title.setObjectName('bold_label')
         self.frame_rate_layout.addWidget(self.frame_rate_title)
 
-        self.frame_rate_spinBox = QtWidgets.QSpinBox()
-        self.frame_rate_spinBox.setRange(1, 300)
+        self.frame_rate_spinBox = gui_utils.frame_rate_spinBox()
         self.frame_rate_spinBox.setFixedWidth(60)
-        self.frame_rate_spinBox.setButtonSymbols(
-            QtWidgets.QSpinBox.ButtonSymbols.NoButtons)
         self.frame_rate_layout.addWidget(self.frame_rate_spinBox)
 
         self.frame_rate_buttons_widget = QtWidgets.QWidget()

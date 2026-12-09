@@ -70,7 +70,7 @@ class create_video_from_render_widget(QtWidgets.QDialog):
                                                   self.input_color_space_combobox.currentText(),
                                                   self.output_color_space_combobox.currentText(),
                                                   channel=self.channel_combobox.currentText(),
-                                                  frame_rate=self.frame_rate_spinBox.value(),
+                                                  frame_rate=self.frame_rate_spinBox.frame_rate(),
                                                   comment=self.comment_textEdit.toPlainText(),
                                                   overlay=self.burn_details_checkbox.isChecked())
         self.accept()
@@ -96,9 +96,7 @@ class create_video_from_render_widget(QtWidgets.QDialog):
         self.form_layout.addRow(QtWidgets.QLabel(
             'Channel'), self.channel_combobox)
 
-        self.frame_rate_spinBox = QtWidgets.QSpinBox()
-        self.frame_rate_spinBox.setButtonSymbols(
-            QtWidgets.QSpinBox.ButtonSymbols.NoButtons)
+        self.frame_rate_spinBox = gui_utils.frame_rate_spinBox()
         self.form_layout.addRow(self.frame_rate_spinBox)
 
         self.burn_details_checkbox = QtWidgets.QCheckBox("Burn details")

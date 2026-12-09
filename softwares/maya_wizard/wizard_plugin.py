@@ -265,7 +265,10 @@ def set_frame_range(*args):
 
 
 def set_frame_rate(*args):
-    frame_rate = wizard_communicate.get_frame_rate()
+    frame_rate = round(float(wizard_communicate.get_frame_rate()), 3)
+    if frame_rate.is_integer():
+        frame_rate = int(frame_rate)
+    # Maya time units: "24fps", "25fps", "23.976fps", "29.97fps", "59.94fps"...
     frame_rate_string = f"{frame_rate}fps"
     try:
         pm.currentUnit(time=frame_rate_string)

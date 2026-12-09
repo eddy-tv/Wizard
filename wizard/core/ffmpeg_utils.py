@@ -50,6 +50,7 @@ import cv2
 # Wizard core modules
 from wizard.core import path_utils
 from wizard.core import tools
+from wizard.core import frame_rate_utils
 
 logger = logging.getLogger(__name__)
 
@@ -192,7 +193,7 @@ def concatenate_videos(temp_dir, player_id, videos_dic, fps=24):
                 - 'original_file' (str): The path to the original video file.
                 - 'inpoint' (float): The starting point (in frames) of the video segment to include.
                 - 'outpoint' (float): The ending point (in frames) of the video segment to include.
-        fps (int, optional): The frame rate of the output video. Defaults to 24.
+        fps (int or float, optional): The frame rate of the output video. Defaults to 24.
 
     Returns:
         str: The path to the concatenated output video file, or None if no files were provided for concatenation.
@@ -208,12 +209,14 @@ def concatenate_videos(temp_dir, player_id, videos_dic, fps=24):
     # Create a temporary text file to list the video files and their in/out points
     concat_txt_file = path_utils.join(temp_dir, f'{player_id}.txt')
     files = []
+    # Exact rate (23.976 -> 24000/1001) to convert frames to seconds
+    exact_fps = frame_rate_utils.to_exact_float(fps) or fps
     with open(concat_txt_file, 'w') as file:
         # Write each video's file path and in/out points to the text file
         for video in videos_dic.keys():
             file.write(f"file '{videos_dic[video]['original_file']}'\n")
-            file.write(f"inpoint {videos_dic[video]['inpoint']/fps}\n")
-            file.write(f"outpoint {videos_dic[video]['outpoint']/fps}\n")
+            file.write(f"inpoint {videos_dic[video]['inpoint']/exact_fps}\n")
+            file.write(f"outpoint {videos_dic[video]['outpoint']/exact_fps}\n")
             files.append(videos_dic[video]['original_file'])
 
     # If no files are provided, log a debug message and return
@@ -225,7 +228,7 @@ def concatenate_videos(temp_dir, player_id, videos_dic, fps=24):
     output_video_file = get_concat_video_file(temp_dir, player_id)
 
     # Build the FFmpeg command to concatenate the videos
-    command = f"ffmpeg -y -f concat -safe 0 -i {concat_txt_file} -preset ultrafast -c copy -an -r {fps} {output_video_file}"
+    command = f"ffmpeg -y -f concat -safe 0 -i {concat_txt_file} -preset ultrafast -c copy -an -r {frame_rate_utils.to_fraction_string(fps)} {output_video_file}"
 
     # Execute the FFmpeg command and capture the output
     res = subprocess.run(command, stderr=subprocess.PIPE,

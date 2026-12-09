@@ -13,6 +13,7 @@ from wizard.core import project
 from wizard.core import repository
 from wizard.core import assets
 from wizard.core import image
+from wizard.core import frame_rate_utils
 from wizard.vars import ressources
 
 # Wizard gui modules
@@ -371,7 +372,7 @@ class playing_infos_widget(QtWidgets.QWidget):
 
     def set_fps(self, fps):
         self.fps = fps
-        self.fps_label.setText(f"{fps} fps")
+        self.fps_label.setText(f"{frame_rate_utils.to_string(fps)} fps")
 
     def set_resolution(self, resolution):
         self.resolution_label.setText(f"{resolution[0]}x{resolution[1]}")
@@ -1016,13 +1017,14 @@ class timeline_scene(QtWidgets.QGraphicsScene):
         end_x = int(rect.right() // self.frame_width)
 
         # Adjust frames display
-        step = int(self.fps)
+        # Fps can be fractional (23.976), round to a whole frame step
+        step = self.fps
         if self.frame_width >= 4:
-            step = int(self.fps/2)
+            step = self.fps/2
         if self.frame_width >= 10:
-            step = int(self.fps/4)
+            step = self.fps/4
         if self.frame_width >= 15:
-            step = int(self.fps/6)
+            step = self.fps/6
         if self.frame_width >= 20:
             step = 1
         if self.frame_width <= 1:
@@ -1035,6 +1037,7 @@ class timeline_scene(QtWidgets.QGraphicsScene):
             step = self.fps*12
         if self.frame_width <= 0.1:
             step = self.fps*18
+        step = max(1, int(round(step)))
 
         for x in range(start_x, end_x + 1, step):
             x_pos = int(x * self.frame_width)
