@@ -1,6 +1,6 @@
 # Plan: stages as project data
 
-Status: **draft v4, some decisions still open** (see "Decisions" and "Open questions" at the end).
+Status: **draft v5, some decisions still open** (see "Decisions" and "Open questions" at the end).
 No code has been changed. Progress is tracked with the checkboxes in section 6.
 
 ## 1. Goal
@@ -146,10 +146,14 @@ They are loaded by file path with `importlib`, like the project hooks
 Every export script has the same entry point:
 
 ```python
-def main(comment='', frange=None, nspace_list=None):
+def main(comment='', frange=None, nspace_list=None, **kwargs):
     ...
 ```
 
+- `**kwargs` is required: Wizard can add arguments later without breaking the scripts already
+  copied into projects.
+- `main()` doesn't receive the stage name, and the script never triggers hooks: the API does it
+  (section 4.4).
 - `wizard_plugin.export()` and `batch_startup.py` stop branching on the stage. They:
   1. read the stage row (`wizard_communicate.get_stage_definition(work_env_id)`),
   2. if `frame_range` or `export_from_references` is set, show the export settings dialog
@@ -159,7 +163,7 @@ def main(comment='', frange=None, nspace_list=None):
 - The script never hard-codes the stage name: the API reads it from `wizard_stage_name`, so a
   script can be copied from one stage to another as is.
 - Rendering uses the same script: it can define an optional
-  `render(render_type, frange, farm=0)`. The render menu/button and the render batch call it
+  `render(render_type, frange, farm=0, **kwargs)`. The render menu/button and the render batch call it
   when it exists; when it doesn't, the stage has no render action.
 - Scripts import the DCC's module with its package name: `from maya_wizard import wizard_export`,
   `from blender_wizard import wizard_export`... as the existing code does.
@@ -171,12 +175,12 @@ almost the same in Maya, Blender or Houdini. No stage names in the API.
 
 | Function | What it does | Replaces the code in |
 |---|---|---|
-| `get_stage_name()` | current stage name (from env) | literals `'modeling'`, `'rigging'`... |
+| `get_stage_name()` | current stage name (from env), for scripts that need it | literals `'modeling'`, `'rigging'`... |
 | `export_groups(group_name=None, include_sets=[], rename_to_asset=True, apply_tags=False, comment='')` | finds every `<group_name>[_<export>]` group/collection in the scene (default `<stage>_GRP`) and exports each one; the suffix becomes the export name (`main` without suffix) | modeling, rigging, grooming, custom, camrig, layout, shading, lighting |
-| `export_from_references(stages, nspace_list, frange, objects_set=None, comment='')` | for each selected namespace referenced from `stages`, exports the objects of `objects_set` (or the whole namespace) as `<asset>[_<count>]` | animation, cfx, camera |
-| `export_nodes(nodes, export_name, frange=None, comment='')` | exports a given list of nodes; runs sanity/before/after hooks with the real stage name | the core of all the above; for custom scripts |
+| `export_from_references(stages, nspace_list, frange, objects_set=None, target_stage=None, comment='')` | for each selected namespace referenced from `stages`, exports the objects of `objects_set` (or the whole namespace) as `<asset>[_<count>]`. With `target_stage`, exports into that stage's work env (created if needed) instead of the current one | animation, cfx, camera (`target_stage='camera'`) |
+| `export_nodes(nodes, export_name, frange=None, work_env_id=None, exported_string_asset=None, comment='')` | exports a given list of nodes into `work_env_id` (default: current); runs the export hooks (section 4.4) | the core of all the above, and `wizard_export.export()` today; for custom scripts |
 | `export_scene(export_name='main', comment='')` | exports the whole work file in the stage's default extension | Substance Designer, Nuke/Guerilla custom |
-| `render(render_type, frange, farm=0)` | renders image sequences into the stage's export folder | rendering, compositing |
+| `render(render_type, frange, farm=0)` | runs the before render hooks, then renders image sequences into the stage's export folder | rendering, compositing |
 | `get_references(stages=None)` | references of the work env, optionally filtered by stage | `get_rig_nspaces()`, `get_camrig_nspaces()`... |
 
 DCC-specific helpers stay DCC-specific and are named after the tool, not the stage
@@ -190,7 +194,7 @@ Example scripts:
 # <project>/export_scripts/maya/modeling.py
 from maya_wizard import wizard_export
 
-def main(comment='', frange=None, nspace_list=None):
+def main(comment='', frange=None, nspace_list=None, **kwargs):
     wizard_export.export_groups(apply_tags=True, comment=comment)
 ```
 
@@ -198,7 +202,7 @@ def main(comment='', frange=None, nspace_list=None):
 # <project>/export_scripts/maya/rigging.py  (and blendshape.py: same file)
 from maya_wizard import wizard_export
 
-def main(comment='', frange=None, nspace_list=None):
+def main(comment='', frange=None, nspace_list=None, **kwargs):
     wizard_export.export_groups(include_sets=['render_set'], comment=comment)
 ```
 
@@ -206,23 +210,76 @@ def main(comment='', frange=None, nspace_list=None):
 # <project>/export_scripts/maya/animation.py
 from maya_wizard import wizard_export
 
-def main(comment='', frange=None, nspace_list=None):
+def main(comment='', frange=None, nspace_list=None, **kwargs):
     wizard_export.export_from_references(['rigging'], nspace_list, frange,
                                          objects_set='render_set', comment=comment)
+```
+
+```python
+# <project>/export_scripts/maya/camera.py
+# Also run by the "Export camera" action of the stages with `camera_export` (layout, animation):
+# target_stage sends the export to the shot's camera stage, so hooks receive 'camera'.
+from maya_wizard import wizard_export
+
+def main(comment='', frange=None, nspace_list=None, **kwargs):
+    wizard_export.export_from_references(['camrig'], nspace_list, frange,
+                                         objects_set='render_set', target_stage='camera',
+                                         comment=comment)
 ```
 
 ```python
 # <project>/export_scripts/blender/rendering.py
 from blender_wizard import wizard_export
 
-def main(comment='', frange=None, nspace_list=None):
+def main(comment='', frange=None, nspace_list=None, **kwargs):
     pass
 
-def render(render_type, frange, farm=0):
+def render(render_type, frange, farm=0, **kwargs):
     wizard_export.render(render_type, frange, farm=farm)
 ```
 
-### 4.4 Templates and maintenance
+### 4.4 Export hooks (sanity, before export, after export, before render)
+
+Today each `export/<stage>.py` passes its own stage name as a literal to the hooks
+(`trigger_before_export_hook('modeling', ...)`, `wizard_export.export('modeling', ...)`).
+In the new design the hooks move **into the API**:
+
+- `export_nodes()` triggers `before_export`, `sanity` and `after_export`. Every higher-level
+  function (`export_groups`, `export_from_references`, `export_scene`) goes through it, so a
+  script can't skip the hooks or pass a wrong stage name.
+- `render()` triggers `before_render`.
+- **The stage name given to the hooks is the stage of the work env being exported to**, read
+  with `wizard_communicate.get_stage_definition(work_env_id)['name']`. It is not
+  `wizard_stage_name`: these differ when a layout or animation scene exports its camera into
+  the `camera` stage (`target_stage`), and the hooks must receive `'camera'`, as they do today.
+- `exported_string_asset` is the asset being exported (the referenced asset for
+  `export_from_references`); `string_asset` stays the current work env's asset.
+- **Same order as today**: `before_export`, then `sanity` (today `export()` runs sanity after the
+  module called `before_export`), then file export, `add_export_version`, `after_export`. Sanity
+  runs once per export (per group / per namespace), not once per script run.
+
+```python
+def export_nodes(nodes, export_name, frange=None, work_env_id=None,
+                 exported_string_asset=None, comment=''):
+    work_env_id = work_env_id or int(os.environ['wizard_work_env_id'])
+    stage_name = wizard_communicate.get_stage_definition(work_env_id)['name']
+    exported_string_asset = exported_string_asset or \
+        wizard_communicate.get_string_variant_from_work_env_id(work_env_id)
+    nodes += trigger_before_export_hook(stage_name, exported_string_asset)
+    if not trigger_sanity_hook(stage_name, exported_string_asset):
+        return
+    # export_by_extension, add_export_version (same as wizard_export.export() today)
+    trigger_after_export_hook(stage_name, export_dir, exported_string_asset)
+```
+
+**Hook signatures don't change** (`sanity(stage_name, string_asset, exported_string_asset)`...).
+`stage_name` is the `name` column, which is never renamed, so existing hooks testing
+`== 'modeling'` keep working on default stages; a custom stage passes its own name
+(`'blendshape'`). Hooks that need more than the name (e.g. "does this stage export from
+rigging?") can call `wizard_communicate.get_stage_definition()`; no argument is added to the
+hooks, because that would break every existing user hook.
+
+### 4.5 Templates and maintenance
 
 - `ressources/export_scripts/<software>/` holds **templates named after the operation**:
   `groups.py`, `groups_with_tags.py`, `groups_with_render_set.py`, `from_references.py`,
@@ -315,10 +372,13 @@ boxes are ticked.
 For each DCC: add the section 4.3 functions to `wizard_export.py`, then rewrite each
 `export/<stage>.py` to call them. The `if/elif` still calls these modules: behaviour must stay
 identical (same files, same export names, same hooks).
-- [ ] Maya: API functions in `wizard_export.py`
+- [ ] Maya: API functions in `wizard_export.py`, hooks triggered inside `export_nodes` / `render` (section 4.4)
 - [ ] Maya: rewrite `modeling`, `rigging`, `grooming`, `custom`, `camrig`, `layout`
 - [ ] Maya: rewrite `animation`, `cfx`, `camera`, `fx` (+ xgen/yeti/fur helpers)
 - [ ] Maya: test export + batch export per stage, compare with a previous export
+- [ ] Maya: test hooks with a logging test hook: same calls, same order, same `stage_name` /
+      `exported_string_asset` as before, including the camera export from layout/animation (`'camera'`)
+      and a sanity hook returning `False`
 - [ ] Blender: API functions in `wizard_export.py`
 - [ ] Blender: rewrite `modeling`, `rigging`, `grooming`, `custom`, `camrig`, `layout`, `shading`, `lighting`
 - [ ] Blender: rewrite `animation`, `camera`, `rendering`, `compositing`
@@ -332,6 +392,7 @@ identical (same files, same export names, same hooks).
 - [ ] Nuke: API functions + rewrite `compositing`, `custom`, test
 - [ ] Substance Designer: API functions + rewrite `texturing`, test
 - [ ] Substance Painter: API functions + move `substance_painter_export` behind the API, test
+- [ ] Every DCC: same hook test as Maya
 - [ ] Freeze the API (no signature change after this point without a migration note)
 
 ### Phase 6: export scripts in the project
@@ -378,7 +439,11 @@ identical (same files, same export names, same hooks).
   Errors must be logged clearly in the DCC (script path + traceback). "Reset to template" fixes it.
 - **Batch and Deadline**: the render nodes must read `<project>/export_scripts/`; they already
   access the project folder for work files.
-- **User hooks** that test `stage_name == 'rigging'` won't run for `blendshape`. To document.
+- **User hooks** that test `stage_name == 'rigging'` won't run for `blendshape`. To document,
+  with `get_stage_definition()` as the way to test behaviour instead of names. Same for the
+  Xgen/Yeti plugin hooks that test `'grooming'` (Q6).
+- **Hooks bypassed**: a script that writes files itself instead of calling the API skips the hooks
+  and `add_export_version`. Documented rule: always export through the API.
 - **Old DCC plugin versions** during the rollout: ship the DCC side and the core side of each
   phase together.
 - **Renaming/deleting** a stage with instances would orphan folders, references, stats and
@@ -396,7 +461,9 @@ identical (same files, same export names, same hooks).
 - API names: `export_groups`, `export_from_references`, `export_nodes`, `export_scene`,
   `render`, `get_references`, `get_stage_name`.
 - Scripts import with the software package name (`from maya_wizard import wizard_export`).
-- Rendering: optional `render(render_type, frange, farm=0)` in the same export script.
+- Rendering: optional `render(render_type, frange, farm=0, **kwargs)` in the same export script.
+- Export hooks are triggered by the API, never by scripts, with the stage of the target work env.
+  Hook signatures don't change (section 4.4).
 
 ### Open questions
 
@@ -405,8 +472,11 @@ identical (same files, same export names, same hooks).
    name (names are never renamed)?
 4. **Label**: a display label separate from the name, or is the name enough?
 5. **Icons**: pick from the existing stage icons + free color, or allow an SVG per stage?
-6. **Xgen/Yeti plugins**: they test `grooming`. Move that logic into the grooming/cfx export
-   scripts (proposed), or keep it in the plugins?
+6. **Xgen/Yeti plugins**: their hooks test `grooming` (e.g. `wizard_yeti/maya_hook.py` writes fur
+   caches in `after_export` only for `grooming`), so a custom fur stage gets no caches. Move that
+   logic into the grooming/cfx export scripts with `export_yeti_cache` / `export_xgen_cache`
+   (proposed), or keep it in the plugin hooks and have them test the stage definition through
+   `get_stage_definition()`?
 7. **Substance Painter**: per-stage flag `launch_reference` (proposed), or a project setting?
 9. **Scope**: stage definitions and scripts per project only, or also a studio-wide preset
    (repository level) used to fill new projects instead of `_default_stages_`?
