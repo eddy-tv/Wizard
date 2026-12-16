@@ -4,6 +4,7 @@
 
 # Maya modules
 import pymel.core as pm
+import maya.OpenMaya as om
 import json
 
 # Wizard modules
@@ -17,8 +18,70 @@ import logging
 
 logger = logging.getLogger(__name__)
 
+CAMERA_DATA_FORMAT_VERSION = 2
+INCH_TO_MM = 25.4
+# Maya filmFit enum -> Blender sensor_fit
+# (0: Fill, 1: Horizontal, 2: Vertical, 3: Overscan)
+MAYA_FILM_FIT_TO_BLENDER = {0: 'AUTO', 1: 'HORIZONTAL', 2: 'VERTICAL', 3: 'AUTO'}
+
+
+def _ui_distance_to_internal(value):
+    """Convert a distance from the scene UI unit to Maya internal unit (cm),
+    the unit used by AbcExport for geometry."""
+    return om.MDistance.uiToInternal(value)
+
+
+def get_camera_static_data(camera_shape):
+    """Non animated camera settings, using Blender parameter names."""
+    film_fit = int(pm.getAttr(camera_shape + '.filmFit'))
+    return {
+        'sensor_fit': MAYA_FILM_FIT_TO_BLENDER.get(film_fit, 'AUTO'),
+        'dof.use_dof': bool(pm.getAttr(camera_shape + '.depthOfField')),
+    }
+
+
+def get_camera_frame_data(camera_shape, orthographic, sensor_fit):
+    """Camera parameters at the current frame, using Blender parameter names
+    and units (mm for the sensor, sensor-relative film offset)."""
+    def get(attr):
+        return pm.getAttr(camera_shape + '.' + attr)
+
+    sensor_width = get('horizontalFilmAperture') * INCH_TO_MM
+    sensor_height = get('verticalFilmAperture') * INCH_TO_MM
+    # Blender shift is relative to the fitted sensor dimension
+    shift_reference = sensor_height if sensor_fit == 'VERTICAL' else sensor_width
+    frame_data = {
+        'sensor_width': sensor_width,
+        'sensor_height': sensor_height,
+        'shift_x': get('horizontalFilmOffset') * INCH_TO_MM / shift_reference,
+        'shift_y': get('verticalFilmOffset') * INCH_TO_MM / shift_reference,
+        'clip_start': _ui_distance_to_internal(get('nearClipPlane')),
+        'clip_end': _ui_distance_to_internal(get('farClipPlane')),
+        'dof.focus_distance': _ui_distance_to_internal(get('focusDistance')),
+        'dof.aperture_fstop': get('fStop'),
+    }
+    if orthographic:
+        frame_data['ortho_scale'] = _ui_distance_to_internal(
+            get('orthographicWidth'))
+    else:
+        frame_data['lens'] = get('focalLength')
+    return frame_data
+
+
 def export_camera_data_to_json(object_list, output_file):
-    """Export camera focal length and focus distance data to JSON files for each camera in the object list."""
+    """Export camera type and parameters to JSON files for each camera in the
+    object list, using the Blender camera data format (version 2):
+
+        {
+            "format_version": 2,
+            "camera_type": "PERSP" | "ORTHO",
+            "static": {"sensor_fit": "AUTO", "dof.use_dof": false},
+            "frames": {"1001": {"lens": 35.0, "shift_x": 0.0, ...}, ...}
+        }
+
+    Distances (clipping, focus distance, ortho width) are written in Maya
+    internal unit (cm), like the Alembic geometry.
+    """
     output_dir = os.path.dirname(output_file)
     camera_json_files = []
 
@@ -37,33 +100,29 @@ def export_camera_data_to_json(object_list, output_file):
         camera_shapes = pm.listRelatives(obj, shapes=True, type='camera')
         if camera_shapes:
             camera_shape = camera_shapes[0]
-            camera_data = {}
-            
+
+            # Orthographic is not keyable in Maya, read it once
+            orthographic = bool(pm.getAttr(camera_shape + '.orthographic'))
+            static_data = get_camera_static_data(camera_shape)
+            camera_data = {
+                'format_version': CAMERA_DATA_FORMAT_VERSION,
+                'camera_type': 'ORTHO' if orthographic else 'PERSP',
+                'static': static_data,
+                'frames': {}
+            }
+
             # Get frame range from scene
             start_frame = int(pm.playbackOptions(query=True, minTime=True))
             end_frame = int(pm.playbackOptions(query=True, maxTime=True))
-            
+
             # Store current frame to restore later
             current_frame = pm.currentTime(query=True)
-            
+
             # Collect data for each frame
             for frame in range(start_frame, end_frame + 1):
                 pm.currentTime(frame)
-                
-                # Get focal length (lens value in mm)
-                focal_length = pm.getAttr(camera_shape + '.focalLength')
-                
-                # Get focus distance (focusDistance)
-                focus_distance = pm.getAttr(camera_shape + '.focusDistance')
-                
-                # Get f-stop (aperture value)
-                fstop = pm.getAttr(camera_shape + '.fStop')
-                
-                camera_data[str(frame)] = {
-                    'focal_length': focal_length,
-                    'focus_distance': focus_distance,
-                    'fstop': fstop
-                }
+                camera_data['frames'][str(frame)] = get_camera_frame_data(
+                    camera_shape, orthographic, static_data['sensor_fit'])
             
             # Restore original frame
             pm.currentTime(current_frame)

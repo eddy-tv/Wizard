@@ -45,7 +45,7 @@ QPushButton::checked{
 }
 
 
-QLineEdit, QSpinBox, QTextEdit{
+QLineEdit, QSpinBox, QDoubleSpinBox, QTextEdit{
 	background-color:#24242b;
 	padding: 4px;
 	border-radius: 5px;

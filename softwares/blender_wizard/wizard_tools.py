@@ -102,8 +102,168 @@ def export_object_attributes_to_json(object_list, export_file, frange=None, visi
     return json_path
 
 
+# =============================================================================
+# CAMERA DATA HANDLING
+# =============================================================================
+
+CAMERA_DATA_FORMAT_VERSION = 2
+
+# Non animatable settings, exported once per camera (applied before the
+# animated parameters on import, order matters)
+CAMERA_COMMON_STATIC = ['sensor_fit', 'dof.use_dof', 'dof.focus_object']
+CAMERA_TYPE_STATIC = {
+    'PERSP': ['lens_unit'],
+    'ORTHO': [],
+    'PANO': ['panorama_type'],
+}
+
+# Animatable parameters, exported for each frame
+CAMERA_COMMON_ANIMATED = [
+    'shift_x', 'shift_y',
+    'clip_start', 'clip_end',
+    'sensor_width', 'sensor_height',
+    'dof.focus_distance', 'dof.aperture_fstop', 'dof.aperture_blades',
+    'dof.aperture_rotation', 'dof.aperture_ratio',
+]
+CAMERA_TYPE_ANIMATED = {
+    'PERSP': ['lens'],
+    'ORTHO': ['ortho_scale'],
+    'PANO': [],
+}
+# Panoramic parameters depend on the panorama type
+CAMERA_PANO_ANIMATED = {
+    'EQUIRECTANGULAR': ['latitude_min', 'latitude_max',
+                        'longitude_min', 'longitude_max'],
+    'EQUIANGULAR_CUBEMAP_FACE': [],
+    'MIRRORBALL': [],
+    'FISHEYE_EQUIDISTANT': ['fisheye_fov'],
+    'FISHEYE_EQUISOLID': ['fisheye_fov', 'fisheye_lens'],
+    'FISHEYE_LENS_POLYNOMIAL': ['fisheye_fov',
+                                'fisheye_polynomial_k0', 'fisheye_polynomial_k1',
+                                'fisheye_polynomial_k2', 'fisheye_polynomial_k3',
+                                'fisheye_polynomial_k4'],
+    'CENTRAL_CYLINDRICAL': ['central_cylindrical_range_u_min',
+                            'central_cylindrical_range_u_max',
+                            'central_cylindrical_range_v_min',
+                            'central_cylindrical_range_v_max',
+                            'central_cylindrical_radius'],
+}
+
+# Keys of the legacy (version 1 / Maya) per-frame format
+LEGACY_CAMERA_KEYS = {
+    'focal_length': 'lens',
+    'focus_distance': 'dof.focus_distance',
+    'fstop': 'dof.aperture_fstop',
+}
+
+
+def _resolve_camera_attr(camera, path):
+    """Resolve a dotted parameter path (e.g. 'dof.focus_distance') on a camera
+    data block. Return (owner, attribute_name) or (None, None).
+    Panoramic settings lived in camera.cycles before Blender 4.0, fall back on it.
+    """
+    tokens = path.split('.')
+    owner = camera
+    for token in tokens[:-1]:
+        owner = getattr(owner, token, None)
+        if owner is None:
+            return None, None
+    attr = tokens[-1]
+    if hasattr(owner, attr):
+        return owner, attr
+    if len(tokens) == 1:
+        cycles = getattr(camera, 'cycles', None)
+        if cycles is not None and hasattr(cycles, attr):
+            return cycles, attr
+    return None, None
+
+
+def _get_camera_value(camera, path):
+    owner, attr = _resolve_camera_attr(camera, path)
+    if owner is None:
+        return None
+    value = getattr(owner, attr)
+    if isinstance(value, bpy.types.ID):
+        # Pointer properties (focus object) are stored by name
+        return value.name
+    return value
+
+
+def _set_camera_value(camera, path, value):
+    owner, attr = _resolve_camera_attr(camera, path)
+    if owner is None:
+        logger.debug(f"Camera parameter '{path}' not found on {camera.name}")
+        return None, None
+    try:
+        setattr(owner, attr, value)
+    except Exception as e:
+        logger.warning(f"Can't set '{path}' on {camera.name}: {e}")
+        return None, None
+    return owner, attr
+
+
+def get_camera_parameter_paths(camera):
+    """Return (static_paths, animated_paths) relevant for the camera type."""
+    cam_type = camera.type
+    static_paths = CAMERA_COMMON_STATIC + CAMERA_TYPE_STATIC.get(cam_type, [])
+    animated_paths = CAMERA_COMMON_ANIMATED + \
+        CAMERA_TYPE_ANIMATED.get(cam_type, [])
+    if cam_type == 'PANO':
+        panorama_type = _get_camera_value(camera, 'panorama_type')
+        animated_paths += CAMERA_PANO_ANIMATED.get(panorama_type, [])
+    static_paths = [p for p in static_paths
+                    if _resolve_camera_attr(camera, p)[0] is not None]
+    animated_paths = [p for p in animated_paths
+                      if _resolve_camera_attr(camera, p)[0] is not None]
+    return static_paths, animated_paths
+
+
+def get_all_cameras(object_list):
+    all_objects = []
+    for obj in object_list:
+        all_objects.append(obj)
+        all_objects += get_all_children(obj)
+    return [obj for obj in set(all_objects)
+            if getattr(obj, 'type', None) == 'CAMERA']
+
+
+def force_perspective_cameras(object_list):
+    """Blender's Alembic exporter only writes perspective cameras: other types
+    (orthographic, panoramic) are exported as a transform only and come back
+    as empties. Temporarily switch them to perspective, the real type is
+    restored on import from the camera JSON.
+
+    Return a {camera_data: original_type} dict for restore_camera_types().
+    """
+    original_types = {}
+    for obj in get_all_cameras(object_list):
+        camera = obj.data
+        if camera.type != 'PERSP' and camera not in original_types:
+            original_types[camera] = camera.type
+            camera.type = 'PERSP'
+            logger.info(
+                f"{obj.name}: {original_types[camera]} camera written as PERSP in Alembic")
+    return original_types
+
+
+def restore_camera_types(original_types):
+    for camera, camera_type in original_types.items():
+        camera.type = camera_type
+
+
 def export_camera_data_to_json(object_list, output_dir):
-    """Export camera focal length and focus distance data to JSON files for each camera in the object list."""
+    """Export camera type, type dependent settings and per-frame parameters
+    (lens, ortho scale, panoramic settings, dof...) to JSON files for each
+    camera in the object list.
+
+    Format:
+        {
+            "format_version": 2,
+            "camera_type": "PERSP" | "ORTHO" | "PANO" | ...,
+            "static": {"sensor_fit": "AUTO", "lens_unit": "MILLIMETERS", ...},
+            "frames": {"1001": {"lens": 35.0, "shift_x": 0.0, ...}, ...}
+        }
+    """
 
     camera_json_files = []
 
@@ -121,8 +281,16 @@ def export_camera_data_to_json(object_list, output_dir):
         if not hasattr(obj, "type"):
             continue
         if obj.type == 'CAMERA':
-            camera_data = {}
             camera = obj.data
+            static_paths, animated_paths = get_camera_parameter_paths(camera)
+
+            camera_data = {
+                'format_version': CAMERA_DATA_FORMAT_VERSION,
+                'camera_type': camera.type,
+                'static': {path: _get_camera_value(camera, path)
+                           for path in static_paths},
+                'frames': {}
+            }
 
             # Get frame range from scene
             scene = bpy.context.scene
@@ -135,22 +303,9 @@ def export_camera_data_to_json(object_list, output_dir):
             # Collect data for each frame
             for frame in range(start_frame, end_frame + 1):
                 scene.frame_set(frame)
-
-                # Get focal length (lens value in mm)
-                focal_length = camera.lens
-
-                # Get focus distance (dof_distance)
-                focus_distance = camera.dof.focus_distance if hasattr(
-                    camera.dof, 'focus_distance') else 0.0
-
-                # Get f-stop (aperture fstop)
-                fstop = camera.dof.aperture_fstop if hasattr(
-                    camera.dof, 'aperture_fstop') else 2.8
-
-                camera_data[str(frame)] = {
-                    'focal_length': focal_length,
-                    'focus_distance': focus_distance,
-                    'fstop': fstop
+                camera_data['frames'][str(frame)] = {
+                    path: _get_camera_value(camera, path)
+                    for path in animated_paths
                 }
 
             # Restore original frame
@@ -604,42 +759,120 @@ def apply_json_camera_data_to_new_cameras(new_objects, file_path):
             if os.path.exists(json_path):
                 with open(json_path, 'r', encoding='utf-8') as f:
                     camera_data = json.load(f)
+                apply_camera_data_to_camera(obj, camera_data, new_objects)
 
-                camera = obj.data
 
-                # Get frame range from scene
-                scene = bpy.context.scene
-                start_frame = scene.frame_start
-                end_frame = scene.frame_end
+def _parse_camera_data(camera_data):
+    """Return (camera_type, static, frames) from a camera JSON, supporting the
+    current format and the legacy flat per-frame format (old Blender / Maya)."""
+    if 'format_version' in camera_data:
+        return (camera_data.get('camera_type'),
+                camera_data.get('static', {}),
+                camera_data.get('frames', {}))
+    frames = {}
+    for frame, values in camera_data.items():
+        if not isinstance(values, dict):
+            continue
+        frames[frame] = {LEGACY_CAMERA_KEYS[k]: v for k, v in values.items()
+                         if k in LEGACY_CAMERA_KEYS}
+    return None, {}, frames
 
-                # Store current frame to restore later
-                current_frame = scene.frame_current
 
-                # Apply data for each frame
-                for frame in range(start_frame, end_frame + 1):
-                    if str(frame) in camera_data:
-                        scene.frame_set(frame)
+def _find_object_by_base_name(name, candidates):
+    for obj in candidates:
+        if type(obj) == bpy.types.Collection:
+            continue
+        if re.sub(r"\.\d+$", "", obj.name) == name:
+            return obj
+    return bpy.data.objects.get(name)
 
-                        # Set focal length (lens value in mm)
-                        camera.lens = camera_data[str(frame)]['focal_length']
-                        camera.keyframe_insert(data_path="lens", frame=frame)
 
-                        # Set focus distance (dof_distance)
-                        if hasattr(camera.dof, 'focus_distance'):
-                            camera.dof.focus_distance = camera_data[str(
-                                frame)]['focus_distance']
-                            camera.dof.keyframe_insert(
-                                data_path="focus_distance", frame=frame)
+def _remove_camera_animation(camera, paths):
+    fcurve_owner = get_object_fcurve_owner(camera)
+    if fcurve_owner is None:
+        return
+    data_paths = set()
+    for path in paths:
+        owner, attr = _resolve_camera_attr(camera, path)
+        if owner is None:
+            continue
+        try:
+            data_paths.add(owner.path_from_id(attr))
+        except Exception:
+            pass
+    for fcurve in list(fcurve_owner):
+        if fcurve.data_path in data_paths:
+            fcurve_owner.remove(fcurve)
 
-                        # Set f-stop (aperture fstop)
-                        if 'fstop' in camera_data[str(frame)] and hasattr(camera.dof, 'aperture_fstop'):
-                            camera.dof.aperture_fstop = camera_data[str(
-                                frame)]['fstop']
-                            camera.dof.keyframe_insert(
-                                data_path="aperture_fstop", frame=frame)
 
-                # Restore original frame
-                scene.frame_set(current_frame)
+def apply_camera_data_to_camera(obj, camera_data, new_objects=None):
+    """Apply camera type, static settings and per-frame parameters to a camera
+    object. Constant parameters are set as plain values, varying ones are
+    keyframed."""
+    camera = obj.data
+    camera_type, static, frames = _parse_camera_data(camera_data)
+
+    # Camera type first, the other parameters depend on it
+    if camera_type:
+        try:
+            camera.type = camera_type
+        except Exception as e:
+            logger.warning(
+                f"Can't set camera type '{camera_type}' on {obj.name}: {e}")
+
+    # Static settings (enums first: lens_unit, panorama_type, sensor_fit...)
+    for path, value in static.items():
+        if path == 'dof.focus_object':
+            if value:
+                focus_object = _find_object_by_base_name(
+                    value, new_objects or [])
+                if focus_object is None:
+                    logger.warning(
+                        f"Focus object '{value}' not found for {obj.name}")
+                    continue
+                value = focus_object
+            else:
+                value = None
+        _set_camera_value(camera, path, value)
+
+    # Per-frame parameters
+    sorted_frames = sorted(frames.keys(), key=lambda f: float(f))
+    paths = []
+    for frame in sorted_frames:
+        for path in frames[frame].keys():
+            if path not in paths:
+                paths.append(path)
+
+    # Remove previous animation (e.g. when updating a reference) so it
+    # doesn't override the new values
+    _remove_camera_animation(camera, paths)
+
+    for path in paths:
+        keys = [(float(frame), frames[frame][path]) for frame in sorted_frames
+                if frames[frame].get(path) is not None]
+        if not keys:
+            continue
+        animated = len(set(value for _, value in keys)) > 1
+        if not animated:
+            _set_camera_value(camera, path, keys[0][1])
+            continue
+        for frame, value in keys:
+            owner, attr = _set_camera_value(camera, path, value)
+            if owner is None:
+                break
+            try:
+                owner.keyframe_insert(data_path=attr, frame=frame)
+            except Exception as e:
+                logger.warning(
+                    f"Can't keyframe '{path}' on {obj.name}: {e}")
+                break
+
+    # Refresh evaluated values from the new animation
+    scene = bpy.context.scene
+    scene.frame_set(scene.frame_current)
+
+    logger.info(
+        f"Camera data applied to {obj.name} (type: {camera.type})")
 
 
 def set_mode_to_object():

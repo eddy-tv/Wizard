@@ -64,7 +64,14 @@ def export_abc(export_GRP_list, export_file, frange):
     abc_command = wizard_hooks.get_abc_command("blender")
     if abc_command is None:
         abc_command = default_abc_command
-    abc_command(export_GRP_list, export_file, frange)
+    # Alembic only supports perspective cameras, the real camera type is
+    # stored in the camera JSON and restored on import
+    original_camera_types = wizard_tools.force_perspective_cameras(
+        export_GRP_list)
+    try:
+        abc_command(export_GRP_list, export_file, frange)
+    finally:
+        wizard_tools.restore_camera_types(original_camera_types)
 
     # Export attributes to JSON with visibility data included
     json_file = wizard_tools.export_object_attributes_to_json(
