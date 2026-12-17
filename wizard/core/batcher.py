@@ -3,8 +3,10 @@
 # Contact: contact@leobrunel.com
 
 # Python modules
+import ast
 import copy
 import logging
+import traceback
 
 # Wizard modules
 from wizard.core import assets
@@ -121,20 +123,83 @@ _BLOCK_SIGNATURES = {
         'outputs': [],
     },
     CODE: {
+        # Reads the whole context; its outputs are dynamic: every variable
+        # assigned by the code (see get_code_outputs).
         'inputs': [('*', TYPE_ANY)],
-        'outputs': [('*', TYPE_ANY)],
+        'outputs': [],
     },
 }
 
+# Names provided to the code block that are never exported as variables.
+_CODE_RESERVED_NAMES = ('wapi', 'context', 'variables', 'logger')
 
-def get_block_io(type_name):
+
+def get_code_outputs(data):
+    """Return the variable names assigned at the top level of a code block.
+
+    Assignments inside functions / classes are ignored, as well as names
+    starting with '_' and the reserved names. If the code does not parse
+    (e.g. while the user is typing), the previously known outputs are kept
+    so downstream bindings are not lost.
+    """
+    data = data if isinstance(data, dict) else {}
+    code = data.get('code', '') or ''
+    try:
+        tree = ast.parse(code)
+    except SyntaxError:
+        previous = data.get('outputs')
+        return list(previous.keys()) if isinstance(previous, dict) else []
+
+    names = []
+
+    def add_target(target):
+        if isinstance(target, ast.Name):
+            if (not target.id.startswith('_')
+                    and target.id not in _CODE_RESERVED_NAMES
+                    and target.id not in names):
+                names.append(target.id)
+        elif isinstance(target, (ast.Tuple, ast.List)):
+            for elt in target.elts:
+                add_target(elt)
+        elif isinstance(target, ast.Starred):
+            add_target(target.value)
+
+    def visit(node):
+        for child in ast.iter_child_nodes(node):
+            if isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef,
+                                  ast.ClassDef, ast.Lambda)):
+                continue
+            if isinstance(child, ast.Assign):
+                for target in child.targets:
+                    add_target(target)
+            elif isinstance(child, (ast.AnnAssign, ast.AugAssign)):
+                add_target(child.target)
+            visit(child)
+
+    visit(tree)
+    return names
+
+
+def _block_signature(block_type, data=None):
+    """Return the {'inputs': [...], 'outputs': [...]} signature of a block,
+    including the dynamic outputs of code blocks."""
+    sig = _BLOCK_SIGNATURES.get(block_type, {'inputs': [], 'outputs': []})
+    inputs = list(sig['inputs'])
+    outputs = list(sig['outputs'])
+    if block_type == CODE:
+        outputs = [(name, TYPE_ANY) for name in get_code_outputs(data)]
+    return {'inputs': inputs, 'outputs': outputs}
+
+
+def get_block_io(type_name, data=None):
     """Return (inputs, outputs) signatures for a block type.
 
     Each signature is a list of (variable_name, type) tuples. Used by the UI
-    to display the variable selectors and the produced variables.
+    to display the variable selectors and the produced variables. ``data``
+    is needed for blocks with dynamic outputs (code blocks).
     """
-    sig = _BLOCK_SIGNATURES.get(type_name, {'inputs': [], 'outputs': []})
-    return list(sig['inputs']), list(sig['outputs'])
+    sig = _block_signature(type_name, data)
+    return sig['inputs'], sig['outputs']
 
 
 def _block_handlers():
@@ -174,12 +239,11 @@ def auto_assign_variables(blocks):
                             'inputs': {}, 'outputs': {}})
             continue
         block_type = block.get('type', '')
-        sig = _BLOCK_SIGNATURES.get(
-            block_type, {'inputs': [], 'outputs': []})
         data = block.get('data')
         if not isinstance(data, dict):
             data = {}
             block['data'] = data
+        sig = _block_signature(block_type, data)
         curr_inputs = data.get('inputs')
         if not isinstance(curr_inputs, dict):
             curr_inputs = {}
@@ -187,7 +251,6 @@ def auto_assign_variables(blocks):
         if not isinstance(curr_outputs, dict):
             curr_outputs = {}
 
-        upstream_names = [name for name, _ in available]
         for name, typ in sig['inputs']:
             if typ == TYPE_ANY:
                 curr_inputs.pop(name, None)
@@ -197,11 +260,27 @@ def auto_assign_variables(blocks):
                 var = _last_available(typ, available)
             curr_inputs[name] = var
 
+        if block_type == CODE:
+            # Code variables keep the name given in the code. Assigning an
+            # existing upstream variable overwrites it (its type is kept);
+            # a new name becomes a new untyped variable.
+            upstream_names = {name for name, _ in available}
+            out_assign = {name: name for name, _ in sig['outputs']}
+            results.append({
+                'available': [list(p) for p in available],
+                'inputs': dict(curr_inputs),
+                'outputs': dict(out_assign),
+            })
+            data['inputs'] = curr_inputs
+            data['outputs'] = dict(out_assign)
+            for name in out_assign:
+                if name not in upstream_names:
+                    available.append([name, TYPE_ANY])
+            continue
+
         out_assign = {}
         used_names = {name for name, _ in available}
         for name, typ in sig['outputs']:
-            if typ == TYPE_ANY:
-                continue
             var = curr_outputs.get(name)
             # Only keep an existing name if it is still unique; otherwise
             # generate a fresh one above the current max (so two filters get
@@ -222,16 +301,17 @@ def auto_assign_variables(blocks):
         data['outputs'] = curr_outputs
 
         for name, typ in sig['outputs']:
-            if typ != TYPE_ANY:
-                available.append([curr_outputs[name], typ])
+            available.append([curr_outputs[name], typ])
 
     return results
 
 
 def _is_valid_binding(var_name, typ, available):
-    for name, vtype in available:
+    """A binding is valid if the variable exists upstream with the same type,
+    or is an untyped variable created by a code block."""
+    for name, vtype in reversed(available):
         if name == var_name:
-            return vtype == typ
+            return vtype == typ or vtype == TYPE_ANY
     return False
 
 
@@ -292,8 +372,7 @@ def execute_sequence(sequence):
             continue
         block_type = block.get('type', '')
         block_data = block.get('data', {}) or {}
-        sig = _BLOCK_SIGNATURES.get(
-            block_type, {'inputs': [], 'outputs': []})
+        sig = _block_signature(block_type, block_data)
         handler = handlers.get(block_type)
         if handler is None:
             logger.warning(f"Unknown block type '{block_type}', skipping")
@@ -319,12 +398,10 @@ def execute_sequence(sequence):
 
         binding_out = block_data.get('outputs', {}) or {}
         for out_name, out_type in sig['outputs']:
-            if out_type == TYPE_ANY:
-                continue
             var = binding_out.get(out_name)
-            if var is None:
+            if var is None or out_name not in outputs:
                 continue
-            variables[var] = outputs.get(out_name)
+            variables[var] = outputs[out_name]
 
     logger.info(f"Sequence '{name}' finished")
 
@@ -492,7 +569,11 @@ def _create_sibling_references(stage_id):
 
 def _handle_code(input_values, data, variables):
     """Wizard-action block : run arbitrary Python code using the wizard
-    public API (wapi) plus the running typed context."""
+    public API (wapi) plus the running typed context.
+
+    Every upstream variable is available by its name (e.g. ``stage_id_1``),
+    and every variable assigned at the top level of the code is returned as
+    an output, so the next blocks can use it."""
     code = data.get('code', '') or ''
     if not code.strip():
         logger.warning("Code block is empty, skipping")
@@ -503,17 +584,26 @@ def _handle_code(input_values, data, variables):
     except Exception as e:
         logger.error(f"Could not import wapi: {e}")
         return {}
-    api = {
+    namespace = {name: value for name, value in variables.items()
+                 if isinstance(name, str) and name.isidentifier()}
+    namespace.update({
         'wapi': wapi,
         'context': variables,
         'variables': variables,
         'logger': logger,
-    }
+    })
     try:
-        exec(code, api)
-    except Exception as e:
-        logger.error(f"Code block failed: {e}")
-    return {}
+        exec(code, namespace)
+    except Exception:
+        logger.error(f"Code block failed:\n{traceback.format_exc()}")
+        return {}
+    outputs = {}
+    for name in get_code_outputs(data):
+        if name in namespace:
+            outputs[name] = namespace[name]
+    if outputs:
+        logger.info(f"Code block variables: {', '.join(outputs)}")
+    return outputs
 
 
 def _handle_open_and_save(input_values, data, variables):

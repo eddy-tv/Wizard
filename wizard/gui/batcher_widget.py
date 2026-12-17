@@ -356,7 +356,30 @@ class batcher_widget(QtWidgets.QWidget):
         record = self.block_record(block_widget)
         if record is not None:
             record['data'] = block_widget.get_data()
+        self.refresh_blocks_io()
         self.save_current_sequence()
+
+    def refresh_blocks_io(self):
+        """Recompute the variables of the sequence and update the selectors
+        of the blocks whose variables changed (e.g. a code block declared a
+        new variable). Blocks are not rebuilt, so the focus is kept."""
+        if self.current_sequence is None:
+            return
+        blocks = self.current_sequence['blocks']
+        assignments = batcher.auto_assign_variables(blocks)
+        record_index = {id(record): i for i, record in enumerate(blocks)}
+        for widget in self.collect_live_blocks():
+            i = record_index.get(id(widget._record))
+            if i is None or i >= len(assignments):
+                continue
+            assignment = assignments[i]
+            if (assignment['available'] == widget._io_available
+                    and assignment['inputs'] == widget._io_inputs
+                    and assignment['outputs'] == widget._io_outputs):
+                continue
+            widget.setup_io(assignment['available'],
+                            assignment['inputs'],
+                            assignment['outputs'])
 
     # ------------------------------------------------------------------
     # Build the UI from the current sequence
@@ -802,7 +825,10 @@ class blockWidget(QtWidgets.QFrame):
                 w.setParent(None)
         self._input_combos = {}
 
-        inputs_sig, outputs_sig = batcher.get_block_io(self.type_name)
+        record_data = (self._record or {}).get('data') if isinstance(
+            self._record, dict) else None
+        inputs_sig, outputs_sig = batcher.get_block_io(self.type_name,
+                                                       record_data)
         pending_combos = []
 
         for in_name, in_type in inputs_sig:
@@ -828,6 +854,9 @@ class blockWidget(QtWidgets.QFrame):
             for var_name, vtype in self._io_available:
                 if vtype == in_type:
                     combo.addItem(var_name, var_name)
+                elif vtype == batcher.TYPE_ANY:
+                    # Untyped variable created by a code block.
+                    combo.addItem(f"{var_name} (code)", var_name)
             current = self._io_inputs.get(in_name)
             idx = combo.findData(current)
             if idx < 0:
@@ -848,9 +877,11 @@ class blockWidget(QtWidgets.QFrame):
         if outputs_sig:
             out_parts = []
             for out_name, out_type in outputs_sig:
-                if out_type == batcher.TYPE_ANY:
-                    continue
-                out_parts.append(f"{out_name}: {self._io_outputs.get(out_name, '')}")
+                var = self._io_outputs.get(out_name, '')
+                if var == out_name:
+                    out_parts.append(out_name)
+                else:
+                    out_parts.append(f"{out_name}: {var}")
             if out_parts:
                 out_label = QtWidgets.QLabel("→ " + ",  ".join(out_parts))
                 out_label.setObjectName('gray_label')
