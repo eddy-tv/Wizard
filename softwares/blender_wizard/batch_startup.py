@@ -32,6 +32,7 @@ from blender_wizard import wizard_video
 from blender_wizard import wizard_tools
 from blender_wizard import wizard_plugin
 import wizard_communicate
+import wizard_batch_code
 
 logger = logging.getLogger('batch_startup')
 
@@ -76,6 +77,12 @@ def main():
         wizard_plugin.save_increment(comment=comment)
     if settings_dic['batch_type'] == 'save':
         wizard_plugin.save_increment(comment=comment)
+    if settings_dic['batch_type'] == 'code':
+        success = wizard_batch_code.execute(settings_dic.get('code', ''),
+                                            'blender', settings_dic,
+                                            wizard_plugin=wizard_plugin)
+        if success and settings_dic.get('save'):
+            wizard_plugin.save_increment(comment=comment)
     if settings_dic['batch_type'] == 'export':
         if 'frange' not in settings_dic.keys():
             logger.error("frange parameter not found")

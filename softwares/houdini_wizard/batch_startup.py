@@ -8,6 +8,7 @@ import logging
 import json
 
 # Wizard modules
+import wizard_batch_code
 from houdini_wizard import wizard_plugin
 from houdini_wizard import wizard_video
 from houdini_wizard import wizard_tools
@@ -55,6 +56,12 @@ def main():
         wizard_plugin.save_increment(comment=comment)
     if settings_dic['batch_type'] == 'save':
         wizard_plugin.save_increment(comment=comment)
+    if settings_dic['batch_type'] == 'code':
+        success = wizard_batch_code.execute(settings_dic.get('code', ''),
+                                            'houdini', settings_dic,
+                                            wizard_plugin=wizard_plugin)
+        if success and settings_dic.get('save'):
+            wizard_plugin.save_increment(comment=comment)
     if settings_dic['batch_type'] == 'export':
         if 'frange' not in settings_dic.keys():
             logger.error("frange parameter not found")

@@ -31,6 +31,7 @@ OPEN_AND_SAVE = 'open_and_save'
 CREATE_REFERENCE = 'create_reference'
 ASSEMBLY = 'assembly'
 CODE = 'code'
+SOFTWARE_CODE = 'software_code'
 
 # Variable types used for the typed data-flow (iOS-shortcuts style).
 TYPE_STAGE_ID = 'stage_id'
@@ -59,6 +60,7 @@ _TYPE_CATEGORIES = {
     BATCH_VIDEO: CATEGORY_PROCESS,
     CREATE_VIDEO_FROM_FILES: CATEGORY_PROCESS,
     OPEN_AND_SAVE: CATEGORY_PROCESS,
+    SOFTWARE_CODE: CATEGORY_PROCESS,
     CREATE_REFERENCE: CATEGORY_WIZARD_ACTION,
     ASSEMBLY: CATEGORY_WIZARD_ACTION,
     CODE: CATEGORY_WIZARD_ACTION,
@@ -113,6 +115,11 @@ _BLOCK_SIGNATURES = {
                    ('comment', TYPE_COMMENT)],
         'outputs': [],
     },
+    SOFTWARE_CODE: {
+        'inputs': [('stages', TYPE_STAGE_ID),
+                   ('comment', TYPE_COMMENT)],
+        'outputs': [],
+    },
     CODE: {
         'inputs': [('*', TYPE_ANY)],
         'outputs': [('*', TYPE_ANY)],
@@ -139,6 +146,7 @@ def _block_handlers():
         BATCH_VIDEO: _handle_batch_video,
         CREATE_VIDEO_FROM_FILES: _handle_create_video_from_files,
         OPEN_AND_SAVE: _handle_open_and_save,
+        SOFTWARE_CODE: _handle_software_code,
         CREATE_REFERENCE: _handle_create_reference,
         ASSEMBLY: _handle_assembly,
         CODE: _handle_code,
@@ -536,6 +544,61 @@ def _handle_open_and_save(input_values, data, variables):
         percent += percent_step
         print(f"wizard_task_percent:{percent}")
     return {}
+
+
+def _handle_software_code(input_values, data, variables):
+    """Process block : open each affected stage's last work version in its
+    software (batch mode), run the block's Python code inside the software,
+    then save if asked. Stages whose software does not match the block's
+    software filter are skipped."""
+    stages = input_values.get('stages') or []
+    if not stages:
+        logger.warning("No stage provided, skipping code in software")
+        return {}
+    code = data.get('code', '') or ''
+    if not code.strip():
+        logger.warning("Code in software block is empty, skipping")
+        return {}
+    software_filter = data.get('software', '') or ''
+    settings_dic = {
+        'batch_type': 'code',
+        'code': code,
+        'save': 1 if data.get('save') else 0,
+        'import_all': 1 if data.get('import_all') else 0,
+        'update_all': 1 if data.get('update_all') else 0,
+        'comment': input_values.get('comment') or '',
+    }
+    percent = 0.0
+    percent_step = 100 / len(stages)
+    for stage_id in stages:
+        percent += percent_step
+        last_version_id = _get_default_last_version_id(stage_id)
+        if not last_version_id:
+            logger.info(f"No work version for {_stage_label(stage_id)}, "
+                        "skipping")
+            continue
+        software_name = _get_version_software_name(last_version_id)
+        if software_filter and software_name != software_filter:
+            logger.info(f"{_stage_label(stage_id)} uses {software_name}, "
+                        f"not {software_filter}, skipping")
+            continue
+        print(f"wizard_task_name:Code in {software_name} "
+              f"{_stage_label(stage_id)}")
+        launch_batch.batch_export(last_version_id, dict(settings_dic))
+        tools.wait_for_child_processes()
+        team_client.refresh_team(environment.get_team_dns())
+        print(f"wizard_task_percent:{percent}")
+    return {}
+
+
+def _get_version_software_name(version_id):
+    work_env_id = project.get_version_data(version_id, 'work_env_id')
+    if not work_env_id:
+        return None
+    software_id = project.get_work_env_data(work_env_id, 'software_id')
+    if not software_id:
+        return None
+    return project.get_software_data(software_id, 'name')
 
 
 # ----------------------------------------------------------------------

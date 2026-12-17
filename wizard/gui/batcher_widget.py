@@ -990,6 +990,76 @@ class open_and_save_blockWidget(process_blockWidget):
             "Open and save", parent)
 
 
+class software_code_blockWidget(process_blockWidget):
+    """Process block: open each stage's scene in its software (batch mode)
+    and run Python code inside it, then optionally save."""
+    type_name = 'software_code'
+    icon = ressources._python_icon_
+
+    def __init__(self, parent=None):
+        super(software_code_blockWidget, self).__init__(
+            "Code in software", parent)
+
+    def build_ui(self):
+        super(software_code_blockWidget, self).build_ui()
+        self.save_checkbox = QtWidgets.QCheckBox("Save after")
+        self.save_checkbox.setChecked(True)
+        self.content_layout.addWidget(self.save_checkbox)
+
+        software_row = QtWidgets.QWidget()
+        software_row.setObjectName('transparent_widget')
+        software_layout = QtWidgets.QHBoxLayout()
+        software_layout.setContentsMargins(0, 0, 0, 0)
+        software_layout.setSpacing(6)
+        software_row.setLayout(software_layout)
+        software_label = QtWidgets.QLabel("Only in")
+        software_label.setObjectName('gray_label')
+        software_layout.addWidget(software_label)
+        self.software_combo = gui_utils.QComboBox()
+        self.software_combo.addItem("Any software", '')
+        for software in ('maya', 'blender', 'houdini', 'nuke',
+                         'guerilla_render'):
+            self.software_combo.addItem(software, software)
+        software_layout.addWidget(self.software_combo, 1)
+        self.content_layout.addWidget(software_row)
+
+        self.code_field = QtWidgets.QPlainTextEdit()
+        self.code_field.setPlaceholderText(
+            "# Python code executed inside the software, scene opened\n"
+            "# Available: software, version_id, work_env_id, scene_path,\n"
+            "#            settings, logger, wizard_plugin, wizard_communicate\n"
+            "# e.g. (maya)\n"
+            "# import maya.cmds as cmds\n"
+            "# cmds.delete(cmds.ls(type='unknown'))")
+        self.code_field.setMinimumHeight(120)
+        self.content_layout.addWidget(self.code_field)
+
+    def connect_functions(self):
+        super(software_code_blockWidget, self).connect_functions()
+        self.save_checkbox.toggled.connect(self.data_changed.emit)
+        self.software_combo.currentIndexChanged.connect(self.data_changed.emit)
+        self.code_field.textChanged.connect(self.data_changed.emit)
+
+    def get_data(self):
+        data = super(software_code_blockWidget, self).get_data()
+        data['save'] = self.save_checkbox.isChecked()
+        data['software'] = self.software_combo.currentData() or ''
+        data['code'] = self.code_field.toPlainText()
+        return data
+
+    def set_data(self, data):
+        super(software_code_blockWidget, self).set_data(data)
+        if data:
+            self.save_checkbox.setChecked(bool(data.get('save', True)))
+            index = self.software_combo.findData(data.get('software', ''))
+            if index >= 0:
+                self.software_combo.setCurrentIndex(index)
+            code = data.get('code', '')
+            if code:
+                self.code_field.setPlainText(code)
+        return self
+
+
 class create_video_from_files_blockWidget(blockWidget):
     type_name = 'create_video_from_files'
     category = PROCESS
@@ -1225,6 +1295,7 @@ def get_block_library():
         (PROCESS, 'Batch video', 'batch_video'),
         (PROCESS, 'Create video from files', 'create_video_from_files'),
         (PROCESS, 'Open and save', 'open_and_save'),
+        (PROCESS, 'Code in software', 'software_code'),
         (WIZARD_ACTION, 'Create reference', 'create_reference'),
         (WIZARD_ACTION, 'Assembly', 'assembly'),
         (WIZARD_ACTION, 'Code', 'code'),
@@ -1238,6 +1309,7 @@ _block_class_map = {
     'batch_video': batch_video_blockWidget,
     'create_video_from_files': create_video_from_files_blockWidget,
     'open_and_save': open_and_save_blockWidget,
+    'software_code': software_code_blockWidget,
     'create_reference': create_reference_blockWidget,
     'assembly': assembly_blockWidget,
     'code': code_blockWidget,
