@@ -1534,7 +1534,7 @@ class edit_frame_range_widget(QtWidgets.QDialog):
         outframe = self.outframe_spinBox.value()
         preroll = self.preroll_spinBox.value()
         postroll = self.postroll_spinBox.value()
-        if outframe <= inframe:
+        if outframe < inframe:
             logger.warning("Can't set an outframe inferior to an inframe")
             return
         if assets.modify_asset_frame_range(self.asset_id, inframe, outframe, preroll, postroll):

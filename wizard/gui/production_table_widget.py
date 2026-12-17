@@ -751,7 +751,7 @@ class frame_range_widget(QtWidgets.QWidget):
         self.frame_range_label.setText(
             f"{self.asset_row['inframe']} - {self.asset_row['outframe']}")
         self.details_label.setText(
-            f"{self.asset_row['outframe'] - self.asset_row['inframe']} frames")
+            f"{self.asset_row['outframe'] - self.asset_row['inframe'] + 1} frames")
 
     def refresh(self, asset_row):
         self.asset_row = asset_row
@@ -786,7 +786,7 @@ class edit_frame_range_widget(QtWidgets.QDialog):
         outframe = self.outframe_spinBox.value()
         preroll = self.preroll_spinBox.value()
         postroll = self.postroll_spinBox.value()
-        if outframe <= inframe:
+        if outframe < inframe:
             logger.warning("Can't set an outframe inferior to an inframe")
             return
         if assets.modify_asset_frame_range(self.asset_id, inframe, outframe, preroll, postroll):

@@ -238,7 +238,7 @@ class main_progress_widget(QtWidgets.QFrame):
                 progress = (stage_row['progress'], 1)
             elif stage_row['domain_id'] == 3:
                 asset_row = project.get_asset_data(stage_row['asset_id'])
-                asset_frames = asset_row['outframe'] - asset_row['inframe']
+                asset_frames = asset_row['outframe'] - asset_row['inframe'] + 1
                 progress = (stage_row['progress'], asset_frames/all_frames)
             all_progresses.append(progress)
         if all_progresses == []:
@@ -413,7 +413,7 @@ class user_progress_widget(QtWidgets.QFrame):
                     progress = (stage_row['progress'], 1)
                 if stage_row['domain_id'] == 3:
                     asset_row = project.get_asset_data(stage_row['asset_id'])
-                    asset_frames = asset_row['outframe'] - asset_row['inframe']
+                    asset_frames = asset_row['outframe'] - asset_row['inframe'] + 1
                     progress = (stage_row['progress'], asset_frames/all_frames)
 
                 all_progresses.append(progress)
@@ -1019,7 +1019,7 @@ class progress_overview_widget(QtWidgets.QFrame):
                 progress = (stage_row['progress'], 1)
             elif stage_row['domain_id'] == 3:
                 asset_row = project.get_asset_data(stage_row['asset_id'])
-                asset_frames = asset_row['outframe'] - asset_row['inframe']
+                asset_frames = asset_row['outframe'] - asset_row['inframe'] + 1
                 progress = (stage_row['progress'], asset_frames/all_frames)
             stages_progresses_dic[stage_row['name']].append(progress)
             if stage_row['domain_id'] == 1:

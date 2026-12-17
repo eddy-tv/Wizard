@@ -93,7 +93,7 @@ def get_all_progresses(to_round=1):
 
         # Retrieve asset data and calculate the number of frames
         asset_row = project.get_asset_data(asset_id)
-        frames_number = asset_row['outframe'] - asset_row['inframe']
+        frames_number = asset_row['outframe'] - asset_row['inframe'] + 1
 
         # Add the stage progress to the asset's progress list
         if project.get_domain_data(stage_row['domain_id'])['name'] == assets_vars._sequences_:
@@ -191,7 +191,7 @@ def add_progress_event(new_stage=None, removed_stage=None):
             elif stage_name in assets_vars._sequences_stages_list_:
 
                 asset_row = assets[new_stage_row['asset_id']]
-                frames_number = asset_row['outframe'] - asset_row['inframe']
+                frames_number = asset_row['outframe'] - asset_row['inframe'] + 1
                 datas_dic[stage_name] *= (all_frames -
                                           frames_number) / all_frames
                 if 'total' in datas_dic:
@@ -266,7 +266,7 @@ def add_progress_event(new_stage=None, removed_stage=None):
         # Calculate weighted progress for sequence stages
         if domain == assets_vars._sequences_:
             asset_row = project.get_asset_data(stage_row['asset_id'])
-            frames_number = asset_row['outframe'] - asset_row['inframe']
+            frames_number = asset_row['outframe'] - asset_row['inframe'] + 1
             progress = (stage_row['progress'], frames_number / all_frames)
         else:
             progress = (stage_row['progress'], 1)
@@ -373,7 +373,7 @@ def get_all_frames():
     assets_rows = project.get_all_sequence_assets()
     all_frames = 0
     for asset_row in assets_rows:
-        all_frames += asset_row['outframe'] - asset_row['inframe']
+        all_frames += asset_row['outframe'] - asset_row['inframe'] + 1
     return all_frames
 
 
@@ -382,7 +382,7 @@ def get_rendered_frames():
     Calculate the total number of frames that have been rendered across all sequence assets.
     This function retrieves all sequence assets from the project, checks if their 
     associated rendering stage is marked as 'done', and sums up the frame range 
-    (outframe - inframe) for those assets.
+    (outframe - inframe + 1, both inclusive) for those assets.
     Returns:
         int: The total number of rendered frames.
     """
@@ -398,7 +398,7 @@ def get_rendered_frames():
         if stage['state'] != 'done':
             continue
 
-        done_frames += asset_row['outframe'] - asset_row['inframe']
+        done_frames += asset_row['outframe'] - asset_row['inframe'] + 1
     return done_frames
 
 
