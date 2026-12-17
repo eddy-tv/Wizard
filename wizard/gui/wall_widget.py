@@ -325,8 +325,14 @@ class wall_event_widget(QtWidgets.QFrame):
         else:
             self.event_additional_content_label.setVisible(0)
         if self.event_row['image_path'] is not None:
-            self.image_label.setPixmap(QtGui.QIcon(
-                self.event_row['image_path']).pixmap(300))
+            # Load as QPixmap and scale with KeepAspectRatio: QIcon.pixmap(300)
+            # requests a 300x300 square and can stretch non-square thumbnails
+            pixmap = QtGui.QPixmap(self.event_row['image_path'])
+            if not pixmap.isNull() and (pixmap.width() > 300 or pixmap.height() > 300):
+                pixmap = pixmap.scaled(300, 300,
+                                       QtCore.Qt.AspectRatioMode.KeepAspectRatio,
+                                       QtCore.Qt.TransformationMode.SmoothTransformation)
+            self.image_label.setPixmap(pixmap)
             self.image_label.setVisible(1)
         else:
             self.image_label.setVisible(0)
