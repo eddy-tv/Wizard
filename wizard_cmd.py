@@ -151,8 +151,13 @@ softwares_server.start()
 hooks.init_wizard_hooks()
 
 # Set team DNS if provided
+# The team DNS is given as a JSON string (e.g. '["host", 50333]'),
+# it must be stored as a list for socket_utils to read the host and port
 if args.team_dns:
-    environment.set_team_dns(args.team_dns)
+    try:
+        environment.set_team_dns(json.loads(args.team_dns))
+    except json.decoder.JSONDecodeError:
+        logger.error(f"Can't read team DNS : {args.team_dns}")
 
 # Execute the specified Python file and handle errors
 try:

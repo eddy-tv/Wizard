@@ -19,6 +19,7 @@ from wizard.core import project
 from wizard.core import tools
 from wizard.core import path_utils
 from wizard.core import subtasks_library
+from wizard.core import environment
 from wizard.vars import ressources
 from wizard.vars import user_vars
 from wizard.vars import assets_vars
@@ -30,6 +31,7 @@ from wizard.gui import confirm_widget
 from wizard.gui import drop_files_widget
 from wizard.gui import comment_widget
 from wizard.gui import batch_settings_widget
+from wizard.gui import deadline_submit_widget
 from wizard.gui import video_settings_widget
 from wizard.gui import tag_label
 from wizard.gui import current_asset_viewer
@@ -372,8 +374,13 @@ class versions_widget(QtWidgets.QWidget):
                         settings_dic['farm'] = False
 
                 if self.batch_settings_widget.deadline:
-                    subtasks_library.deadline_batch_export(
-                        version_id, settings_dic)
+                    asset_string = assets.instance_to_string(
+                        ('work_version', version_id))
+                    self.deadline_submit_widget = deadline_submit_widget.deadline_submit_widget(
+                        f'{environment.get_project_name()} - {asset_string} export')
+                    if self.deadline_submit_widget.exec() == QtWidgets.QDialog.DialogCode.Accepted:
+                        subtasks_library.deadline_batch_export(
+                            version_id, settings_dic, self.deadline_submit_widget.settings_dic)
                 else:
                     subtasks_library.batch_export(version_id, settings_dic)
 
@@ -404,8 +411,13 @@ class versions_widget(QtWidgets.QWidget):
                 settings_dic['stage_to_export'] = 'camera'
 
                 if self.batch_settings_widget.deadline:
-                    subtasks_library.deadline_batch_export(
-                        version_id, settings_dic)
+                    asset_string = assets.instance_to_string(
+                        ('work_version', version_id))
+                    self.deadline_submit_widget = deadline_submit_widget.deadline_submit_widget(
+                        f'{environment.get_project_name()} - {asset_string} export')
+                    if self.deadline_submit_widget.exec() == QtWidgets.QDialog.DialogCode.Accepted:
+                        subtasks_library.deadline_batch_export(
+                            version_id, settings_dic, self.deadline_submit_widget.settings_dic)
                 else:
                     subtasks_library.batch_export(version_id, settings_dic)
 

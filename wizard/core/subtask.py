@@ -565,7 +565,8 @@ class subtask(Thread):
         repository_name = environment.get_repository()[11:]
         user_name = environment.get_user()
         project_name = environment.get_project_name()
-        team_dns = json.dumps(environment.get_team_dns())
+        # Escape the JSON quotes so shlex.split keeps them
+        team_dns = json.dumps(environment.get_team_dns()).replace('"', '\\"')
 
         self.command = f'{executable} '
         self.command += f'-psqlDns "{psql_dns}" '

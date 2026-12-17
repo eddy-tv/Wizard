@@ -29,7 +29,7 @@ Wizard is a desktop pipeline / production-management tool for CGI studios (PyQt6
 | `project_manager.py`, `log_user.py`, `change_repository.py`, `change_db_server.py` | Thin wrappers that call `app.main(...)` with one flag set, to force the matching dialog |
 | `create_repository.py` | GUI used to create a new repository database |
 | `PyWizard.py` | Headless app + interactive Python console (`environment.set_gui(0)`) |
-| `wizard_cmd.py` | Headless runner: `-psqlDns -repository -user -project -teamDns -pyfile`; `exec`s the pyfile inside a fully initialised env. Used by subtasks, batch jobs and Deadline |
+| `wizard_cmd.py` | Headless runner: `-psqlDns -repository -user -project -teamDns -pyfile`; `exec`s the pyfile inside a fully initialised env. Used by subtasks and batch jobs. Deadline workers run it through `wizard_cmd.bat` (same local python cache as `wizard.bat`), submitted from `wizard.core.deadline` with UNC paths |
 | `server.py` | Standalone **team server** (TCP, port 50333). It relays refresh/notification signals between clients. Doesn't import `wizard` |
 | `wapi.py` | Public scripting API (`repository`, `user`, `project`, `shelf`, `assets`, `tracking`, `launch`, `team`, `ui` classes), for shelf tools, PyWizard and user scripts. It wraps `wizard.core` |
 | `error_handler.py` | Crash dialog spawned as a separate process by `app_utils.excepthook` |
@@ -61,7 +61,7 @@ Wizard is a desktop pipeline / production-management tool for CGI studios (PyQt6
 
 ## Resources
 
-- `ressources/`: `stylesheet.css` (global Qt stylesheet; widgets get styled via `setObjectName('blue_button')` etc.), icons, fonts, `hooks/` (default hook templates copied into projects), `plugins/` (Xgen/Yeti hook plugins), `batcher_scripts/` (Batcher tools: each module has `name`, `icon`, `description`, a `widget` class, and a `main(...)` that runs in a subtask), `version.yaml` (version/build numbers) and `whatsnew.yaml`.
+- `ressources/`: `stylesheet.css` (global Qt stylesheet; widgets get styled via `setObjectName('blue_button')` etc.), icons, fonts, `hooks/` (default hook templates copied into projects), `plugins/` (Xgen/Yeti hook plugins), `version.yaml` (version/build numbers) and `whatsnew.yaml`.
 - `batch_sequences/`: JSON presets for the batcher.
 - `sbox/`: design sandbox (PSD/SVG/PNG mockups, a benchmark). Not shipped code.
 - `python/` (bundled interpreter) and `binaries/` are git-ignored.

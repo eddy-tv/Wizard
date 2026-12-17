@@ -113,14 +113,15 @@ def batch_video(version_id, settings_dic=None, print_stdout=False):
         'Video creation started as subtask, open the subtask manager to get more informations')
 
 
-def deadline_batch_export(version_id, settings_dic=None, print_stdout=False):
+def deadline_batch_export(version_id, settings_dic=None, deadline_settings_dic=None):
     """
     Submits a Deadline job to export a version using the provided settings.
 
     Args:
         version_id (int): The ID of the version to export.
         settings_dic (dict, optional): A dictionary containing export settings. Defaults to None.
-        print_stdout (bool, optional): Whether to print the subtask's standard output. Defaults to False.
+        deadline_settings_dic (dict, optional): The Deadline job settings, see `deadline.get_default_settings`.
+            Defaults to the default settings with the export as job name.
 
     This function creates a Python command string that performs the export operation,
     refreshes the team UI, and marks the task as done. The command is submitted as a
@@ -135,8 +136,10 @@ def deadline_batch_export(version_id, settings_dic=None, print_stdout=False):
     command += f"launch_batch.batch_export({version_id}, {settings_dic})\n"
     command += "team_client.refresh_team(environment.get_team_dns())\n"
     command += "print('wizard_task_status:done')\n"
-    deadline.submit_job(
-        pycmd=command, name=f'{environment.get_project_name()} - {asset_string} export')
+    if deadline_settings_dic is None:
+        deadline_settings_dic = deadline.get_default_settings(
+            f'{environment.get_project_name()} - {asset_string} export')
+    deadline.submit_job(command, deadline_settings_dic)
 
 
 def archive_versions(version_ids, print_stdout=False):

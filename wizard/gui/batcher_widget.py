@@ -16,6 +16,7 @@ import sys
 # Wizard gui modules
 from wizard.gui import gui_utils
 from wizard.gui import tags_widget
+from wizard.gui import deadline_submit_widget
 
 # Wizard modules
 from wizard.core import path_utils
@@ -24,6 +25,7 @@ from wizard.core import environment
 from wizard.core import repository
 from wizard.core import batcher
 from wizard.core import subtask
+from wizard.core import deadline
 from wizard.core import ocio_utils
 from wizard.vars import ressources
 
@@ -202,11 +204,17 @@ class batcher_widget(QtWidgets.QWidget):
         self.execute_row_layout.setSpacing(0)
         self.execute_row.setLayout(self.execute_row_layout)
 
+        self.deadline_button = QtWidgets.QPushButton("Submit to Deadline")
+        self.deadline_button.setFixedHeight(36)
+        self.deadline_button.setMinimumWidth(120)
+
         self.execute_button = QtWidgets.QPushButton("Execute")
         self.execute_button.setObjectName('blue_button')
         self.execute_button.setFixedHeight(36)
         self.execute_button.setMinimumWidth(120)
         self.execute_row_layout.addStretch()
+        self.execute_row_layout.addWidget(self.deadline_button)
+        self.execute_row_layout.addSpacing(6)
         self.execute_row_layout.addWidget(self.execute_button)
 
         self.editor_layout.addWidget(self.execute_row)
@@ -549,6 +557,25 @@ class batcher_widget(QtWidgets.QWidget):
         task = subtask.subtask(pycmd=command, print_stdout=False)
         task.start()
 
+    def submit_sequence_to_deadline(self):
+        if self.current_sequence is None:
+            return
+        data = self.read_sequence_data(self.current_sequence['name'])
+        if data is None:
+            return
+        self.deadline_submit_widget = deadline_submit_widget.deadline_submit_widget(
+            f"{environment.get_project_name()} - {data.get('name', '')}")
+        if self.deadline_submit_widget.exec() != QtWidgets.QDialog.DialogCode.Accepted:
+            return
+        block_types = [b.get('type', '?') for b in data.get('blocks', [])]
+        logger.info(f"Submitting sequence '{data.get('name', '')}' to "
+                    f"Deadline with blocks: {block_types}")
+        # The whole sequence runs as a single Deadline job, executed by
+        # wizard_cmd on the worker like a local subtask.
+        command = "from wizard.core import batcher\n"
+        command += f"batcher.execute_sequence({repr(data)})\n"
+        deadline.submit_job(command, self.deadline_submit_widget.settings_dic)
+
     # ------------------------------------------------------------------
     # Sequence library
     # ------------------------------------------------------------------
@@ -643,6 +670,7 @@ class batcher_widget(QtWidgets.QWidget):
     # ------------------------------------------------------------------
     def connect_functions(self):
         self.execute_button.clicked.connect(self.execute_sequence)
+        self.deadline_button.clicked.connect(self.submit_sequence_to_deadline)
         self.library_list.itemClicked.connect(self.on_library_item_clicked)
         self.blocks_list.itemClicked.connect(self.on_block_library_clicked)
 
