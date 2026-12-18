@@ -412,10 +412,22 @@ def make_overrides_editable(namespace):
         return
 
     ids = [coll, *coll.children_recursive]
-    for obj in coll.all_objects:
+    # snapshot: override_create() adds IDs while we iterate
+    for obj in list(coll.all_objects):
         ids.append(obj)
-        if obj.data is not None:
-            ids.append(obj.data)
+        data = obj.data
+        if data is None:
+            continue
+        # resync doesn't override the obdata of newly added objects (link_blend()
+        # does it explicitly via library_override()), so it stays plain linked
+        if (data.library is not None and obj.override_library is not None
+                and hasattr(data, "override_create")):
+            try:
+                data.override_create(remap_local_usages=True)
+            except Exception:
+                logger.exception(f"Data override failed for {obj.name}")
+            data = obj.data
+        ids.append(data)
 
     for id_ in ids:
         ov = getattr(id_, "override_library", None)
