@@ -304,8 +304,10 @@ class QComboBox(QtWidgets.QComboBox):
                                             QtCore.Qt.WindowType.NoDropShadowWindowHint | QtCore.Qt.WindowType.FramelessWindowHint)
         self.view().window().setAttribute(
             QtCore.Qt.WidgetAttribute.WA_TranslucentBackground)
-        self.view().window().setStyleSheet(
-            "QListView::item:hover{background:#4b4b57;color:white;}QListView::item:selected{background:#4b4b57;color:white;}")
+        # Note: item hover/selected colors live in stylesheet.css. Don't call
+        # setStyleSheet() on the popup window here: a widget-level stylesheet
+        # on the container desyncs painting from the item size hints, so rows
+        # get drawn squashed at the top of the popup.
         self.setItemDelegate(QtWidgets.QStyledItemDelegate())
 
     def showPopup(self):
