@@ -394,8 +394,33 @@ def update_blend(file_path, namespace):
             logger.error(f"Library for {file_path} not found after reload")
             return
         lib.name = namespace
+        # reload() auto-resyncs the override hierarchy: IDs that are new in the
+        # linked file get overridden as *system* (non-editable) overrides, unlike
+        # the initial do_fully_editable=True hierarchy created in link_blend()
+        make_overrides_editable(namespace)
     except KeyError:
         logger.error(f"Library {namespace} not found")
+
+
+def make_overrides_editable(namespace):
+    # the namespace collection itself is a plain local collection (the
+    # parent_collection given to link_blend()); the override hierarchy lives inside it
+    coll = next((c for c in bpy.data.collections
+                 if c.name == namespace and c.library is None), None)
+    if coll is None:
+        logger.warning(f"Override collection {namespace} not found")
+        return
+
+    ids = [coll, *coll.children_recursive]
+    for obj in coll.all_objects:
+        ids.append(obj)
+        if obj.data is not None:
+            ids.append(obj.data)
+
+    for id_ in ids:
+        ov = getattr(id_, "override_library", None)
+        if ov is not None and id_.library is None and ov.is_system_override:
+            ov.is_system_override = False
 
 
 def trigger_after_reference_hook(referenced_stage_name,
