@@ -32,6 +32,7 @@ from wizard.gui import drop_files_widget
 from wizard.gui import comment_widget
 from wizard.gui import batch_settings_widget
 from wizard.gui import deadline_submit_widget
+from wizard.gui import render_settings_widget
 from wizard.gui import video_settings_widget
 from wizard.gui import tag_label
 from wizard.gui import current_asset_viewer
@@ -127,7 +128,21 @@ class versions_widget(QtWidgets.QWidget):
         self.work_env_id = work_env_id
         self.current_asset_viewer.refresh('work_env', work_env_id)
         self.refresh_camera_button()
+        self.refresh_render_button()
         self.refresh()
+
+    def can_batch_render(self):
+        # Only the blender renders are plugged for now
+        if not self.work_env_id:
+            return False
+        if project.get_work_env_data(self.work_env_id, 'name') != 'blender':
+            return False
+        stage = assets.get_stage_data_from_work_env_id(
+            self.work_env_id, 'name')
+        return stage in ['shading', 'lighting', 'rendering']
+
+    def refresh_render_button(self):
+        self.batch_render_button.setVisible(self.can_batch_render())
 
     def refresh_camera_button(self):
         if self.work_env_id:
@@ -320,6 +335,7 @@ class versions_widget(QtWidgets.QWidget):
         self.batch_button.clicked.connect(self.batch_export)
         self.batch_camera_button.clicked.connect(self.batch_export_camera)
         self.batch_video_button.clicked.connect(self.batch_video)
+        self.batch_render_button.clicked.connect(self.batch_render)
         self.duplicate_button.clicked.connect(self.duplicate_version)
         self.new_version_button.clicked.connect(self.add_empty_version)
         self.folder_button.clicked.connect(self.open_folder)
@@ -448,6 +464,41 @@ class versions_widget(QtWidgets.QWidget):
                 settings_dic['refresh_assets'] = self.video_settings_widget.refresh_assets
 
                 subtasks_library.batch_video(version_id, settings_dic)
+
+    def batch_render(self):
+        selection = self.get_selection()
+        version_id = None
+        if len(selection) == 1:
+            version_id = selection[0].version_row['id']
+        elif len(selection) == 0:
+            last_version_id = project.get_last_work_version(
+                self.work_env_id, 'id')
+            if last_version_id:
+                version_id = last_version_id[0]
+        if version_id:
+            self.render_settings_widget = render_settings_widget.render_settings_widget(
+                self.work_env_id)
+            if self.render_settings_widget.exec() != QtWidgets.QDialog.DialogCode.Accepted:
+                return
+
+            settings_dic = dict()
+            settings_dic['batch_type'] = 'render'
+            settings_dic['render_type'] = self.render_settings_widget.render_type
+            settings_dic['frange'] = self.render_settings_widget.frange
+            settings_dic['comment'] = self.render_settings_widget.comment
+            settings_dic['farm'] = self.render_settings_widget.deadline
+
+            if self.render_settings_widget.deadline:
+                asset_string = assets.instance_to_string(
+                    ('work_version', version_id))
+                self.deadline_submit_widget = deadline_submit_widget.deadline_submit_widget(
+                    f'{environment.get_project_name()} - {asset_string} render {settings_dic["render_type"]}',
+                    render=True)
+                if self.deadline_submit_widget.exec() != QtWidgets.QDialog.DialogCode.Accepted:
+                    return
+                settings_dic['deadline_settings'] = self.deadline_submit_widget.settings_dic
+
+            subtasks_library.batch_render(version_id, settings_dic)
 
     def build_ui(self):
         self.setObjectName('dark_widget')
@@ -585,6 +636,15 @@ class versions_widget(QtWidgets.QWidget):
         self.batch_video_button.setIcon(QtGui.QIcon(ressources._tool_video_))
         self.buttons_layout.addWidget(self.batch_video_button)
 
+        self.batch_render_button = QtWidgets.QPushButton()
+        gui_utils.application_tooltip(self.batch_render_button, "Batch render")
+        self.batch_render_button.setFixedSize(35, 35)
+        self.batch_render_button.setIconSize(QtCore.QSize(25, 25))
+        self.batch_render_button.setIcon(
+            QtGui.QIcon(ressources._tool_batch_render_))
+        self.batch_render_button.setVisible(False)
+        self.buttons_layout.addWidget(self.batch_render_button)
+
         self.comment_button = QtWidgets.QPushButton()
         gui_utils.application_tooltip(self.comment_button, "Modify comment")
         self.comment_button.setFixedSize(35, 35)
@@ -649,6 +709,7 @@ class versions_widget(QtWidgets.QWidget):
         batch_action = None
         batch_camera_action = None
         batch_video_action = None
+        batch_render_action = None
         copy_action = None
         if len(selection) >= 1:
             duplicate_action = menu.addAction(QtGui.QIcon(
@@ -670,6 +731,9 @@ class versions_widget(QtWidgets.QWidget):
                     ressources._tool_batch_camera_), 'Batch export camera')
             batch_video_action = menu.addAction(QtGui.QIcon(
                 ressources._tool_video_), 'Batch video version')
+            if self.can_batch_render():
+                batch_render_action = menu.addAction(QtGui.QIcon(
+                    ressources._tool_batch_render_), 'Batch render version')
             copy_action = menu.addAction(QtGui.QIcon(
                 ressources._tool_duplicate_), 'Copy version to clipboard')
         paste_action = menu.addAction(QtGui.QIcon(
@@ -700,6 +764,8 @@ class versions_widget(QtWidgets.QWidget):
                 self.batch_export_camera()
             elif action == batch_video_action:
                 self.batch_video()
+            elif action == batch_render_action:
+                self.batch_render()
             elif action == copy_action:
                 self.copy_version()
             elif action == paste_action:

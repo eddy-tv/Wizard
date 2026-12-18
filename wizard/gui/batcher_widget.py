@@ -1091,6 +1091,92 @@ class software_code_blockWidget(process_blockWidget):
         return self
 
 
+class render_blockWidget(blockWidget):
+    """Process block: setup and save the render of each blender shading,
+    lighting or rendering stage, then render it locally or on Deadline."""
+    type_name = 'render'
+    category = PROCESS
+    icon = ressources._tool_batch_render_
+
+    def __init__(self, parent=None):
+        self.deadline_settings = dict()
+        super(render_blockWidget, self).__init__("Render", parent)
+
+    def build_ui(self):
+        super(render_blockWidget, self).build_ui()
+        form = QtWidgets.QFormLayout()
+        form.setContentsMargins(0, 0, 0, 0)
+        form.setSpacing(6)
+        self.render_type_combo = gui_utils.QComboBox()
+        self.render_type_combo.addItems(['HD', 'LD', 'FML'])
+        form.addRow("Render type", self.render_type_combo)
+        self.content_layout.addLayout(form)
+
+        self.farm_checkbox = QtWidgets.QCheckBox("Submit to Deadline")
+        self.content_layout.addWidget(self.farm_checkbox)
+
+        deadline_row = QtWidgets.QWidget()
+        deadline_row.setObjectName('transparent_widget')
+        deadline_layout = QtWidgets.QHBoxLayout()
+        deadline_layout.setContentsMargins(0, 0, 0, 0)
+        deadline_layout.setSpacing(6)
+        deadline_row.setLayout(deadline_layout)
+        self.deadline_label = QtWidgets.QLabel()
+        self.deadline_label.setObjectName('gray_label')
+        deadline_layout.addWidget(self.deadline_label, 1)
+        self.deadline_button = QtWidgets.QPushButton("Deadline settings")
+        deadline_layout.addWidget(self.deadline_button)
+        self.content_layout.addWidget(deadline_row)
+        self.refresh_deadline_label()
+
+    def connect_functions(self):
+        self.render_type_combo.currentIndexChanged.connect(
+            self.data_changed.emit)
+        self.farm_checkbox.toggled.connect(self.data_changed.emit)
+        self.farm_checkbox.toggled.connect(self.refresh_deadline_label)
+        self.deadline_button.clicked.connect(self.edit_deadline_settings)
+
+    def edit_deadline_settings(self):
+        # The job name is set by the batcher for each rendered stage
+        self.deadline_submit_widget = deadline_submit_widget.deadline_submit_widget(
+            'Render (name set for each stage)', render=True)
+        if self.deadline_submit_widget.exec() != QtWidgets.QDialog.DialogCode.Accepted:
+            return
+        self.deadline_settings = self.deadline_submit_widget.settings_dic
+        self.refresh_deadline_label()
+        self.data_changed.emit()
+
+    def refresh_deadline_label(self):
+        self.deadline_button.setEnabled(self.farm_checkbox.isChecked())
+        if not self.farm_checkbox.isChecked():
+            self.deadline_label.setText("Local render")
+        elif not self.deadline_settings.get('blender_version'):
+            self.deadline_label.setText("Deadline settings not defined")
+        else:
+            self.deadline_label.setText(
+                f"Blender {self.deadline_settings['blender_version']} - "
+                f"pool {self.deadline_settings.get('pool', 'none')} - "
+                f"priority {self.deadline_settings.get('priority', 50)}")
+
+    def get_data(self):
+        return self._merge_io({
+            'render_type': self.render_type_combo.currentText(),
+            'farm': self.farm_checkbox.isChecked(),
+            'deadline_settings': dict(self.deadline_settings),
+        })
+
+    def set_data(self, data):
+        if data:
+            index = self.render_type_combo.findText(
+                data.get('render_type', 'HD'))
+            if index >= 0:
+                self.render_type_combo.setCurrentIndex(index)
+            self.deadline_settings = dict(data.get('deadline_settings') or {})
+            self.farm_checkbox.setChecked(bool(data.get('farm', False)))
+            self.refresh_deadline_label()
+        return self
+
+
 class create_video_from_files_blockWidget(blockWidget):
     type_name = 'create_video_from_files'
     category = PROCESS
@@ -1327,6 +1413,7 @@ def get_block_library():
         (PROCESS, 'Create video from files', 'create_video_from_files'),
         (PROCESS, 'Open and save', 'open_and_save'),
         (PROCESS, 'Code in software', 'software_code'),
+        (PROCESS, 'Render', 'render'),
         (WIZARD_ACTION, 'Create reference', 'create_reference'),
         (WIZARD_ACTION, 'Assembly', 'assembly'),
         (WIZARD_ACTION, 'Code', 'code'),
@@ -1341,6 +1428,7 @@ _block_class_map = {
     'create_video_from_files': create_video_from_files_blockWidget,
     'open_and_save': open_and_save_blockWidget,
     'software_code': software_code_blockWidget,
+    'render': render_blockWidget,
     'create_reference': create_reference_blockWidget,
     'assembly': assembly_blockWidget,
     'code': code_blockWidget,

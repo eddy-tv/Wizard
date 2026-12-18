@@ -34,6 +34,7 @@ CREATE_REFERENCE = 'create_reference'
 ASSEMBLY = 'assembly'
 CODE = 'code'
 SOFTWARE_CODE = 'software_code'
+RENDER = 'render'
 
 # Variable types used for the typed data-flow (iOS-shortcuts style).
 TYPE_STAGE_ID = 'stage_id'
@@ -63,6 +64,7 @@ _TYPE_CATEGORIES = {
     CREATE_VIDEO_FROM_FILES: CATEGORY_PROCESS,
     OPEN_AND_SAVE: CATEGORY_PROCESS,
     SOFTWARE_CODE: CATEGORY_PROCESS,
+    RENDER: CATEGORY_PROCESS,
     CREATE_REFERENCE: CATEGORY_WIZARD_ACTION,
     ASSEMBLY: CATEGORY_WIZARD_ACTION,
     CODE: CATEGORY_WIZARD_ACTION,
@@ -118,6 +120,11 @@ _BLOCK_SIGNATURES = {
         'outputs': [],
     },
     SOFTWARE_CODE: {
+        'inputs': [('stages', TYPE_STAGE_ID),
+                   ('comment', TYPE_COMMENT)],
+        'outputs': [],
+    },
+    RENDER: {
         'inputs': [('stages', TYPE_STAGE_ID),
                    ('comment', TYPE_COMMENT)],
         'outputs': [],
@@ -212,6 +219,7 @@ def _block_handlers():
         CREATE_VIDEO_FROM_FILES: _handle_create_video_from_files,
         OPEN_AND_SAVE: _handle_open_and_save,
         SOFTWARE_CODE: _handle_software_code,
+        RENDER: _handle_render,
         CREATE_REFERENCE: _handle_create_reference,
         ASSEMBLY: _handle_assembly,
         CODE: _handle_code,
@@ -675,6 +683,67 @@ def _handle_software_code(input_values, data, variables):
         print(f"wizard_task_name:Code in {software_name} "
               f"{_stage_label(stage_id)}")
         launch_batch.batch_export(last_version_id, dict(settings_dic))
+        tools.wait_for_child_processes()
+        team_client.refresh_team(environment.get_team_dns())
+        print(f"wizard_task_percent:{percent}")
+    return {}
+
+
+def _handle_render(input_values, data, variables):
+    """Process block : setup the render of each affected stage's last work
+    version, save it, then render it locally or submit it to Deadline.
+    Only the blender shading, lighting and rendering stages are rendered,
+    the other stages are skipped."""
+    stages = input_values.get('stages') or []
+    if not stages:
+        logger.warning("No stage provided, skipping render")
+        return {}
+    farm = 1 if data.get('farm') else 0
+    deadline_settings = data.get('deadline_settings') or {}
+    if farm and not deadline_settings.get('blender_version'):
+        logger.warning("No Deadline settings defined in the render block, "
+                       "skipping render")
+        return {}
+    percent = 0.0
+    percent_step = 100 / len(stages)
+    for stage_id in stages:
+        percent += percent_step
+        stage_row = project.get_stage_data(stage_id)
+        if not stage_row:
+            continue
+        if stage_row['name'] not in ['shading', 'lighting', 'rendering']:
+            logger.info(f"{_stage_label(stage_id)} can't be rendered, "
+                        "skipping")
+            continue
+        last_version_id = _get_default_last_version_id(stage_id)
+        if not last_version_id:
+            logger.info(f"No work version for {_stage_label(stage_id)}, "
+                        "skipping")
+            continue
+        software_name = _get_version_software_name(last_version_id)
+        if software_name != 'blender':
+            logger.info(f"{_stage_label(stage_id)} uses {software_name}, "
+                        "only blender can be rendered, skipping")
+            continue
+        asset_row = project.get_asset_data(stage_row['asset_id'])
+        settings_dic = {
+            'batch_type': 'render',
+            'render_type': data.get('render_type', 'HD'),
+            'frange': [asset_row['inframe'], asset_row['outframe']],
+            'farm': farm,
+            'comment': input_values.get('comment') or '',
+        }
+        if farm:
+            job_settings = dict(deadline_settings)
+            job_settings['name'] = (f"{environment.get_project_name()} - "
+                                    f"{_stage_label(stage_id)} render "
+                                    f"{settings_dic['render_type']}")
+            settings_dic['deadline_settings'] = job_settings
+            print(f"wizard_task_name:Submitting render of "
+                  f"{_stage_label(stage_id)}")
+        else:
+            print(f"wizard_task_name:Rendering {_stage_label(stage_id)}")
+        launch_batch.batch_export(last_version_id, settings_dic)
         tools.wait_for_child_processes()
         team_client.refresh_team(environment.get_team_dns())
         print(f"wizard_task_percent:{percent}")

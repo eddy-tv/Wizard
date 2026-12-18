@@ -35,12 +35,16 @@ def set_exr_multilayer_format(image_settings):
         image_settings.file_format = "OPEN_EXR_MULTILAYER"
 
 
-def setup_render_directory(stage_name, export_name):
+def get_rendering_work_env_id():
+    # The renders are exported in the rendering stage of the asset
     if os.environ['wizard_stage_name'] == 'rendering':
-        rendering_work_env_id = int(os.environ['wizard_work_env_id'])
-    else:
-        rendering_work_env_id = wizard_communicate.create_or_get_rendering_work_env(
-            int(os.environ['wizard_work_env_id']))
+        return int(os.environ['wizard_work_env_id'])
+    return wizard_communicate.create_or_get_rendering_work_env(
+        int(os.environ['wizard_work_env_id']))
+
+
+def setup_render_directory(stage_name, export_name):
+    rendering_work_env_id = get_rendering_work_env_id()
     render_directory = wizard_communicate.request_render(int(os.environ['wizard_version_id']),
                                                          rendering_work_env_id,
                                                          export_name)

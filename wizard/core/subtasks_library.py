@@ -85,6 +85,42 @@ def batch_export(version_id, settings_dic=None, print_stdout=False):
         'Export started as subtask, open the subtask manager to get more informations')
 
 
+def batch_render(version_id, settings_dic=None, print_stdout=False):
+    """
+    Starts a subtask to render a version using the provided settings.
+
+    Args:
+        version_id (int): The ID of the version to render.
+        settings_dic (dict, optional): A dictionary containing the render settings
+            ('batch_type': 'render', 'render_type', 'frange', 'farm', 'deadline_settings').
+            Defaults to None.
+        print_stdout (bool, optional): Whether to print the subtask's standard output. Defaults to False.
+
+    The software opens the version in batch mode, sets up the render and saves
+    the scene. Then it renders the scene locally, or, if 'farm' is set, asks
+    Wizard to submit it to Deadline with the 'deadline_settings' job settings.
+    """
+    asset_string = assets.instance_to_string(('work_version', version_id))
+    if settings_dic and settings_dic.get('farm'):
+        task_name = f'Submitting render of {asset_string} to Deadline'
+    else:
+        task_name = f'Rendering {asset_string}'
+    command = "# coding: utf-8\n"
+    command += "from wizard.core import launch_batch\n"
+    command += "from wizard.core import tools\n"
+    command += "from wizard.core import team_client\n"
+    command += "from wizard.core import environment\n"
+    command += f"print('wizard_task_name:{task_name}')\n"
+    command += f"launch_batch.batch_export({version_id}, {settings_dic})\n"
+    command += "tools.wait_for_child_processes()\n"
+    command += "team_client.refresh_team(environment.get_team_dns())\n"
+    command += "print('wizard_task_status:done')\n"
+    task = subtask.subtask(pycmd=command, print_stdout=print_stdout)
+    task.start()
+    logger.info(
+        'Render started as subtask, open the subtask manager to get more informations')
+
+
 def batch_video(version_id, settings_dic=None, print_stdout=False):
     """
     Starts a subtask to create a video for a specific version using the provided settings.

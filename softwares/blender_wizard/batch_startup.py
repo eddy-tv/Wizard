@@ -28,6 +28,7 @@ from blender_wizard.export import camrig
 from blender_wizard.export import custom
 from blender_wizard.export import rigging
 from blender_wizard.export import modeling
+from blender_wizard.export import rendering
 from blender_wizard import wizard_video
 from blender_wizard import wizard_tools
 from blender_wizard import wizard_plugin
@@ -83,6 +84,16 @@ def main():
                                             wizard_plugin=wizard_plugin)
         if success and settings_dic.get('save'):
             wizard_plugin.save_increment(comment=comment)
+    if settings_dic['batch_type'] == 'render':
+        if 'render_type' not in settings_dic.keys():
+            logger.error("render_type parameter not found")
+            return
+        # Setup the render, save the scene, then render it here
+        # or submit it to Deadline
+        rendering.main(settings_dic['render_type'],
+                       settings_dic.get('frange'),
+                       farm=settings_dic.get('farm', 0),
+                       deadline_settings_dic=settings_dic.get('deadline_settings'))
     if settings_dic['batch_type'] == 'export':
         if 'frange' not in settings_dic.keys():
             logger.error("frange parameter not found")

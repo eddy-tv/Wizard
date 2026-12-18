@@ -184,6 +184,22 @@ def create_or_get_rendering_work_env(work_env_id):
     return returned
 
 
+def submit_render_to_deadline(work_env_id, scene_file, render_directory, frames, output_file, ocio, settings_dic):
+    # Ask wizard to submit the saved scene render to Deadline
+    # Return the Deadline job id
+    signal_dic = dict()
+    signal_dic['function'] = 'submit_render_to_deadline'
+    signal_dic['work_env_id'] = work_env_id
+    signal_dic['scene_file'] = scene_file
+    signal_dic['render_directory'] = render_directory
+    signal_dic['frames'] = frames
+    signal_dic['output_file'] = output_file
+    signal_dic['ocio'] = ocio
+    signal_dic['settings_dic'] = settings_dic
+    returned = socket_utils.send_signal(('localhost', get_port()), signal_dic)
+    return returned
+
+
 def get_file(version_id):
     signal_dic = dict()
     signal_dic['function'] = 'get_file'

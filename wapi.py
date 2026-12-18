@@ -658,6 +658,87 @@ class assets:
                 settings_dic['stage_to_export'] = stage
                 core.subtasks_library.batch_export(version_id, settings_dic)
 
+    def batch_render(self, work_env, render_type='HD', rolls=False, custom_frame_range=None, farm=False, deadline_settings=None, comment=''):
+        """
+        Setups, saves and renders the last version of a blender work environment,
+        locally or on Deadline.
+        Args:
+            work_env (str or int): The work environment identifier. Can be a string
+                representing the work environment or an integer ID.
+            render_type (str, optional): The render quality, 'HD', 'LD' or 'FML'.
+                Defaults to 'HD'.
+            rolls (bool, optional): If True, includes preroll and postroll frames in the
+                frame range. Defaults to False.
+            custom_frame_range (list, optional): A custom frame range to override the
+                default in/out frames. Should be a list of two integers [start_frame, end_frame].
+                Defaults to None.
+            farm (bool, optional): If True, submits the render to Deadline instead of
+                rendering it locally. Defaults to False.
+            deadline_settings (dict, optional): The Deadline job settings, as returned by
+                `core.deadline.get_default_settings`. Missing keys use the defaults.
+                'blender_version' is required when `farm` is True. Defaults to None.
+            comment (str, optional): The comment of the render export version.
+                Defaults to ''.
+        Returns:
+            int: 1 if the render subtask is launched, None otherwise.
+        Notes:
+            - Only blender work environments of the shading, lighting and rendering
+              stages can be rendered.
+            - The render process is handled by the `core.subtasks_library.batch_render` method.
+        """
+        if type(work_env) == str:
+            instance_type, work_env_id = core.assets.string_to_work_instance(
+                work_env)
+        else:
+            instance_type = 'work_env'
+            work_env_id = work_env
+
+        if not work_env_id or instance_type != 'work_env':
+            logger.warning(f"{work_env} is not a work environment")
+            return
+        if core.project.get_work_env_data(work_env_id, 'name') != 'blender':
+            logger.warning("Only blender work environments can be rendered")
+            return
+        stage = core.assets.get_stage_data_from_work_env_id(
+            work_env_id, 'name')
+        if stage not in ['shading', 'lighting', 'rendering']:
+            logger.warning(f"{stage} stage can't be rendered")
+            return
+        version_id = core.project.get_last_work_version(work_env_id, 'id')
+        if not version_id:
+            logger.warning("No work version to render")
+            return
+        version_id = version_id[0]
+
+        asset_row = core.assets.get_asset_data_from_work_env_id(work_env_id)
+        if not custom_frame_range:
+            frange = [asset_row['inframe'], asset_row['outframe']]
+        else:
+            frange = list(custom_frame_range)
+        if rolls:
+            frange[0] = frange[0]-asset_row['preroll']
+            frange[1] = frange[1]+asset_row['postroll']
+
+        settings_dic = dict()
+        settings_dic['batch_type'] = 'render'
+        settings_dic['render_type'] = render_type
+        settings_dic['frange'] = frange
+        settings_dic['farm'] = farm
+        settings_dic['comment'] = comment
+        if farm:
+            asset_string = core.assets.instance_to_string(
+                ('work_version', version_id))
+            job_settings = core.deadline.get_default_settings(
+                f"{core.environment.get_project_name()} - {asset_string} render {render_type}")
+            job_settings.update(deadline_settings or {})
+            if not job_settings['blender_version']:
+                logger.warning(
+                    "Give the blender version in deadline_settings to render on Deadline")
+                return
+            settings_dic['deadline_settings'] = job_settings
+        core.subtasks_library.batch_render(version_id, settings_dic)
+        return 1
+
     def batch_export_camera(self, work_env, namespaces_list=[], rolls=False, custom_frame_range=None, refresh_assets_in_scene=False):
         """
         Exports camera data in batch mode for a given work environment.

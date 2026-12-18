@@ -63,6 +63,8 @@ from wizard.core import assets
 from wizard.core import user
 from wizard.core import project
 from wizard.core import video
+from wizard.core import deadline
+from wizard.core import path_utils
 from wizard.vars import user_vars
 from wizard.vars import ressources
 
@@ -241,6 +243,14 @@ class communicate_server(Thread):
         elif signal_dic['function'] == 'create_or_get_rendering_work_env':
             returned = create_or_get_rendering_work_env(
                 signal_dic['work_env_id'])
+        elif signal_dic['function'] == 'submit_render_to_deadline':
+            returned = submit_render_to_deadline(signal_dic['work_env_id'],
+                                                 signal_dic['scene_file'],
+                                                 signal_dic['render_directory'],
+                                                 signal_dic['frames'],
+                                                 signal_dic['output_file'],
+                                                 signal_dic['ocio'],
+                                                 signal_dic['settings_dic'])
         elif signal_dic['function'] == 'get_hooks_folder':
             returned = project.get_hooks_folder()
         elif signal_dic['function'] == 'get_plugins_folder':
@@ -622,6 +632,67 @@ def create_or_get_rendering_work_env(work_env_id):
         dict: A dictionary containing details of the rendering work environment.
     """
     return assets.create_or_get_rendering_work_env(work_env_id)
+
+
+def submit_render_to_deadline(work_env_id, scene_file, render_directory, frames, output_file, ocio, settings_dic):
+    """
+    Submits a render of a saved scene to Deadline.
+
+    The scene was set up and saved by the software, the render export
+    version was created by `request_render` in the given rendering work
+    environment.
+
+    Args:
+        work_env_id (int): The rendering work environment ID.
+        scene_file (str): The saved scene to render.
+        render_directory (str): The render export version directory.
+        frames (str): The Deadline frame list, e.g. '1001-1100'.
+        output_file (str): The render output path.
+        ocio (str): The OCIO config file used by the software, or ''.
+        settings_dic (dict): The Deadline job settings, see `deadline.get_default_settings`.
+
+    Returns:
+        str: The Deadline job id, or None if the submission failed.
+    """
+    export_version_id = get_render_export_version_id(
+        work_env_id, render_directory)
+    job_id = deadline.submit_blender_render(scene_file,
+                                            output_file,
+                                            frames,
+                                            export_version_id,
+                                            ocio,
+                                            settings_dic)
+    gui_server.refresh_ui()
+    return job_id
+
+
+def get_render_export_version_id(work_env_id, render_directory):
+    """
+    Finds the export version created by `request_render` from its directory.
+
+    Args:
+        work_env_id (int): The rendering work environment ID.
+        render_directory (str): The render export version directory.
+
+    Returns:
+        int: The export version ID, or None if not found.
+    """
+    variant_id = project.get_work_env_data(work_env_id, 'variant_id')
+    if not variant_id:
+        return
+    stage_id = project.get_variant_data(variant_id, 'stage_id')
+    if not stage_id:
+        return
+    render_directory = path_utils.clean_path(render_directory)
+    for export_row in project.get_stage_export_childs(stage_id):
+        export_version_id = project.get_last_export_version(
+            export_row['id'], 'id')
+        if not export_version_id:
+            continue
+        if assets.get_export_version_path(export_version_id) == render_directory:
+            return export_version_id
+    logger.warning(f"No export version found for {render_directory}")
+    return
 
 
 def get_local_path():
